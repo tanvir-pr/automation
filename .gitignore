@@ -6,6 +6,8 @@ Thumbs.db
 
 # Local notes / docs (keep off GitHub)
 *.txt
+!requirements.txt
+!**/requirements.txt
 
 # Archives / local dumps
 *.zip
