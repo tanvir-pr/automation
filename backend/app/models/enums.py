@@ -15,6 +15,27 @@ class ShopStatus(str, enum.Enum):
     suspended = "suspended"
 
 
+class UsageKind(str, enum.Enum):
+    sms = "sms"
+    llm = "llm"
+    other = "other"
+
+
+class InvoiceStatus(str, enum.Enum):
+    draft = "draft"
+    open = "open"
+    paid = "paid"
+    void = "void"
+    past_due = "past_due"
+
+
+class PaymentOrderStatus(str, enum.Enum):
+    pending = "pending"
+    paid = "paid"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
 class StockMovementType(str, enum.Enum):
     purchase = "purchase"
     sale = "sale"

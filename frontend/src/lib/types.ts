@@ -1,5 +1,99 @@
 export type UserRole = "admin" | "manager" | "staff";
 
+export type Plan = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  monthly_fee_bdt: string;
+  sms_included: number;
+  llm_requests_included: number;
+  sms_overage_rate_bdt: string;
+  llm_overage_rate_bdt: string;
+  entitlement_pos: boolean;
+  entitlement_ai_chat: boolean;
+  entitlement_rag: boolean;
+  entitlement_mobile: boolean;
+  entitlement_storefront: boolean;
+  staff_max: number;
+  branches_max: number;
+};
+
+export type UsageSummaryLine = {
+  kind: string;
+  quantity: string;
+  list_amount_bdt: string;
+  billable_quantity: string;
+  billable_amount_bdt: string;
+  included: number;
+};
+
+export type BillingOverview = {
+  shop_id: string;
+  shop_name: string;
+  status: string;
+  is_comped: boolean;
+  free_until: string | null;
+  plan: Plan | null;
+  billing_month: string;
+  usage: UsageSummaryLine[];
+  estimated_base_bdt: string;
+  estimated_usage_bdt: string;
+  estimated_total_bdt: string;
+  open_invoice_id: string | null;
+  open_invoice_total_bdt: string | null;
+  open_invoice_status: string | null;
+  open_invoice_due_date: string | null;
+};
+
+export type InvoiceLine = {
+  id: string;
+  description: string;
+  quantity: string;
+  unit_price_bdt: string;
+  amount_bdt: string;
+  kind: string | null;
+};
+
+export type Invoice = {
+  id: string;
+  shop_id: string;
+  billing_month: string;
+  status: string;
+  subtotal_bdt: string;
+  total_bdt: string;
+  due_date: string | null;
+  paid_at: string | null;
+  notes: string | null;
+  lines: InvoiceLine[];
+};
+
+export type PlatformStats = {
+  shops_total: number;
+  shops_active: number;
+  shops_trial: number;
+  shops_suspended: number;
+  shops_comped: number;
+  open_invoices: number;
+  open_invoice_total_bdt: string;
+};
+
+export type PlatformShop = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  is_comped: boolean;
+  free_until: string | null;
+  billing_email: string | null;
+  phone: string | null;
+  plan_id: string | null;
+  plan_code: string | null;
+  plan_name: string | null;
+  created_at: string;
+  open_invoice_total_bdt: string | null;
+};
+
 export type ShopBrief = {
   id: string;
   name: string;

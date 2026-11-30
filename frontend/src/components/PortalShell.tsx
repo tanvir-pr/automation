@@ -51,6 +51,14 @@ const GROUPS: { en: string; bn: string; items: NavItem[] }[] = [
       { href: "/chat", en: "AI helper", bn: "AI সহায়ক" },
     ],
   },
+  {
+    en: "Account",
+    bn: "অ্যাকাউন্ট",
+    items: [
+      { href: "/billing", en: "Billing", bn: "বিলিং" },
+      { href: "/settings", en: "Settings", bn: "সেটিংস" },
+    ],
+  },
 ];
 
 export function PortalShell({ children }: { children: ReactNode }) {

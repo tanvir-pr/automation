@@ -33,6 +33,21 @@ Also live:
 - `POST /api/v1/auth/login` — shop-scoped JWT; suspended shops are blocked.
 - All business queries filter by `shop_id` (cross-tenant IDs → 404).
 
+## Billing (hybrid: plan + usage, pay month-end)
+
+Shop portal: **/billing** and **/settings**.
+
+- SMS and AI chat usage are metered per shop.
+- Overview shows included quota vs overage + estimated month total.
+- `POST /api/v1/billing/invoices/generate` → open invoice; checkout + sandbox confirm to pay.
+- Plans: `basic` / `pro` / `business` (seeded).
+
+## Platform admin (our main ops portal)
+
+UI: **/platform** (stats) and **/platform/shops** (grant free, plan, suspend, invoices).
+
+Set `PLATFORM_ADMIN_EMAILS=you@example.com` (comma-separated). Only those logins can call `/api/v1/platform/*`.
+
 ## Setup
 
 ### 1. Clone
@@ -56,6 +71,7 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:55432/dokan_assist
 JWT_SECRET_KEY=change-me-to-a-long-random-string
 DEFAULT_TRIAL_DAYS=14
 CORS_ORIGINS=http://localhost:3000,https://dokan-auto.vercel.app
+PLATFORM_ADMIN_EMAILS=admin@dokan.example
 
 # Optional — real LLM/embeddings (empty → mock)
 LLM_API_KEY=

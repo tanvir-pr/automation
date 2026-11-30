@@ -74,6 +74,9 @@ async def _run_loop(
 
 
 async def chat(session: AsyncSession, user: User, body: ChatRequest) -> ChatResponse:
+    from app.models.enums import UsageKind
+    from app.modules.billing.usage import record_usage
+
     client = get_llm_client()
     provider = "mock" if isinstance(client, MockLLMClient) else "openai_compatible"
     tools = tools_for_role(user.role)
@@ -84,11 +87,21 @@ async def chat(session: AsyncSession, user: User, body: ChatRequest) -> ChatResp
     base_messages.append(ChatMessage(role="user", content=body.message))
 
     try:
-        return await _run_loop(session, user, list(base_messages), tools, client, provider)
+        result = await _run_loop(session, user, list(base_messages), tools, client, provider)
     except LLMError:
         # Quota / thought_signature / transport failures → keep portal answering via mock.
         if isinstance(client, MockLLMClient):
             raise
-        return await _run_loop(
+        result = await _run_loop(
             session, user, list(base_messages), tools, MockLLMClient(), "mock_fallback"
         )
+
+    await record_usage(
+        session,
+        shop_id=user.shop_id,
+        kind=UsageKind.llm,
+        quantity=1,
+        meta={"provider": result.provider, "tools": result.tools_used},
+        commit=True,
+    )
+    return result

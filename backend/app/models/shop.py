@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,14 +21,21 @@ class Shop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=ShopStatus.trial,
         index=True,
     )
-    plan_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("plans.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     free_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_comped: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     billing_email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))
     logo_url: Mapped[str | None] = mapped_column(Text)
 
     users = relationship("User", back_populates="shop")
+    plan = relationship("Plan", foreign_keys=[plan_id])
 
 
 class StaffInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):

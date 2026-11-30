@@ -33,4 +33,19 @@ async def send_sms(
     )
     session.add(log)
     await session.flush()
+    try:
+        from app.models.enums import UsageKind
+        from app.modules.billing.usage import record_usage
+
+        await record_usage(
+            session,
+            shop_id=shop_id,
+            kind=UsageKind.sms,
+            quantity=1,
+            meta={"purpose": purpose.value, "to": to_phone},
+            commit=False,
+        )
+    except Exception:
+        # Metering must not break SMS delivery path
+        pass
     return log

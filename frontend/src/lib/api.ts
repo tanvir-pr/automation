@@ -2,6 +2,7 @@ import type {
   AgentAction,
   AutomationScanResult,
   AutomationSettings,
+  BillingOverview,
   Branch,
   ChatResponse,
   ChatTurn,
@@ -9,7 +10,11 @@ import type {
   CustomerHistoryItem,
   Delivery,
   ExpiringItem,
+  Invoice,
   LowStockItem,
+  Plan,
+  PlatformShop,
+  PlatformStats,
   Product,
   Purchase,
   Sale,
@@ -296,6 +301,77 @@ export const api = {
 
   rejectAction: (id: string) =>
     request<AgentAction>(`/api/v1/automation/actions/${id}/reject`, { method: "POST" }),
+
+  billingPlans: () => request<Plan[]>("/api/v1/billing/plans", undefined, false),
+
+  billingOverview: (month?: string) => {
+    const q = month ? `?month=${encodeURIComponent(month)}` : "";
+    return request<BillingOverview>(`/api/v1/billing/overview${q}`);
+  },
+
+  billingInvoices: () => request<Invoice[]>("/api/v1/billing/invoices"),
+
+  generateInvoice: (month?: string) => {
+    const q = month ? `?month=${encodeURIComponent(month)}` : "";
+    return request<Invoice>(`/api/v1/billing/invoices/generate${q}`, { method: "POST" });
+  },
+
+  billingCheckout: (invoice_id: string, gateway = "sslcommerz") =>
+    request<{
+      payment_order_id: string;
+      gateway: string;
+      amount_bdt: string;
+      status: string;
+      checkout_url: string;
+      message: string;
+    }>("/api/v1/billing/checkout", {
+      method: "POST",
+      body: JSON.stringify({ invoice_id, gateway }),
+    }),
+
+  billingSandboxConfirm: (paymentOrderId: string) =>
+    request<Invoice>(`/api/v1/billing/sandbox/confirm/${paymentOrderId}`, {
+      method: "POST",
+    }),
+
+  changePlan: (planCode: string) =>
+    request<BillingOverview>(`/api/v1/billing/change-plan/${planCode}`, { method: "POST" }),
+
+  platformStats: () => request<PlatformStats>("/api/v1/platform/stats"),
+
+  platformShops: (q?: string) => {
+    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+    return request<PlatformShop[]>(`/api/v1/platform/shops${qs}`);
+  },
+
+  platformGrantFree: (shopId: string, body: { free_forever?: boolean; is_comped?: boolean }) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/grant-free`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  platformSetPlan: (shopId: string, plan_code: string) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/plan`, {
+      method: "POST",
+      body: JSON.stringify({ plan_code }),
+    }),
+
+  platformSetStatus: (shopId: string, status: string) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    }),
+
+  platformShopInvoices: (shopId: string) =>
+    request<Invoice[]>(`/api/v1/platform/shops/${shopId}/invoices`),
+
+  platformGenerateInvoice: (shopId: string) =>
+    request<Invoice>(`/api/v1/platform/shops/${shopId}/invoices/generate`, { method: "POST" }),
+
+  platformMarkPaid: (shopId: string, invoiceId: string) =>
+    request<Invoice>(`/api/v1/platform/shops/${shopId}/invoices/${invoiceId}/mark-paid`, {
+      method: "POST",
+    }),
 };
 
 export function todayISO() {

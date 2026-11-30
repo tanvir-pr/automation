@@ -1,6 +1,7 @@
 """Import all models so Alembic and metadata see every table."""
 
 from app.models.automation import AgentAction, AutomationSettings
+from app.models.billing import Invoice, InvoiceLine, PaymentOrder, Plan, Subscription, UsageEvent
 from app.models.branch import Branch
 from app.models.commission import CommissionEntry, CommissionRule
 from app.models.customer import Customer
@@ -26,8 +27,12 @@ __all__ = [
     "Customer",
     "Delivery",
     "EmailLog",
+    "Invoice",
+    "InvoiceLine",
     "KnowledgeChunk",
     "Payment",
+    "PaymentOrder",
+    "Plan",
     "Product",
     "ProductVariant",
     "PurchaseInvoice",
@@ -43,8 +48,10 @@ __all__ = [
     "StockCount",
     "StockCountLine",
     "StockMovement",
+    "Subscription",
     "Supplier",
     "SyncLog",
+    "UsageEvent",
     "User",
     "Van",
 ]

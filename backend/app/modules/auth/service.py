@@ -56,6 +56,9 @@ async def signup_shop(session: AsyncSession, data: SignupShopRequest) -> TokenRe
         slug = f"{base_slug}-{n}"[:80]
 
     trial_days = getattr(settings, "DEFAULT_TRIAL_DAYS", 14)
+    from app.models.billing import Plan
+
+    basic = await session.scalar(select(Plan).where(Plan.code == "basic"))
     shop = Shop(
         id=uuid4(),
         name=data.shop_name.strip(),
@@ -64,6 +67,7 @@ async def signup_shop(session: AsyncSession, data: SignupShopRequest) -> TokenRe
         trial_ends_at=datetime.now(UTC) + timedelta(days=trial_days),
         billing_email=email,
         phone=data.phone,
+        plan_id=basic.id if basic else None,
     )
     owner = User(
         id=uuid4(),

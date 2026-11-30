@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     DEFAULT_TRIAL_DAYS: int = 14
     REQUIRE_STRONG_JWT: bool = False
+    # Comma-separated emails that can access /platform admin APIs
+    PLATFORM_ADMIN_EMAILS: str = ""
+    # Metered rates (BDT) used when plan overage rates are unset
+    DEFAULT_SMS_RATE_BDT: float = 0.50
+    DEFAULT_LLM_RATE_BDT: float = 0.20
+    BILLING_DUE_DAYS: int = 5
+    SSLCOMMERZ_IS_SANDBOX: bool = True
 
     # LLM / embedding (wired in steps 8–9)
     LLM_API_KEY: str = ""
