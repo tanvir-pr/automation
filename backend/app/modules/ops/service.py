@@ -38,7 +38,7 @@ async def send_daily_summary_sms(
     session: AsyncSession, user: User, to_phone: str | None = None
 ) -> DailySmsResponse:
     today = date.today()
-    summary = await report_sales_summary(session, today, today)
+    summary = await report_sales_summary(session, user.shop_id, today, today)
     phone = (to_phone or "").strip() or "01711001100"
 
     body = (
@@ -50,6 +50,7 @@ async def send_daily_summary_sms(
     )
     log = await send_sms(
         session,
+        user.shop_id,
         purpose=SmsPurpose.daily_summary,
         to_phone=phone,
         body=body,
@@ -59,8 +60,10 @@ async def send_daily_summary_sms(
     return DailySmsResponse(sent=True, to_phone=phone, body=body, sms_log_id=log.id)
 
 
-async def send_offers(session: AsyncSession, data: OfferSendRequest) -> OfferSendResult:
-    stmt = select(Customer)
+async def send_offers(
+    session: AsyncSession, shop_id: UUID, data: OfferSendRequest
+) -> OfferSendResult:
+    stmt = select(Customer).where(Customer.shop_id == shop_id)
     if data.area:
         stmt = stmt.where(Customer.area == data.area)
     if data.only_opt_in:
@@ -74,6 +77,7 @@ async def send_offers(session: AsyncSession, data: OfferSendRequest) -> OfferSen
             continue
         await send_sms(
             session,
+            shop_id,
             purpose=SmsPurpose.offer,
             to_phone=c.phone,
             body=data.message,
@@ -91,7 +95,10 @@ async def import_purchase_csv(
     lines: list[PurchaseLineCreate] = []
     for row in data.lines:
         variant = await session.scalar(
-            select(ProductVariant).where(ProductVariant.barcode == row.barcode.strip())
+            select(ProductVariant).where(
+                ProductVariant.shop_id == user.shop_id,
+                ProductVariant.barcode == row.barcode.strip(),
+            )
         )
         if variant is None:
             raise NotFoundError(f"Barcode not found: {row.barcode}")
@@ -105,6 +112,7 @@ async def import_purchase_csv(
         )
     return await create_purchase(
         session,
+        user.shop_id,
         PurchaseCreate(
             supplier_id=data.supplier_id,
             invoice_no=data.invoice_no,

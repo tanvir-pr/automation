@@ -85,6 +85,20 @@ export const api = {
       false,
     ),
 
+  signupShop: (body: {
+    shop_name: string;
+    shop_slug?: string;
+    owner_name: string;
+    email: string;
+    password: string;
+    phone?: string;
+  }) =>
+    request<{ access_token: string; token_type: string }>(
+      "/api/v1/auth/signup-shop",
+      { method: "POST", body: JSON.stringify(body) },
+      false,
+    ),
+
   me: () => request<User>("/api/v1/auth/me"),
 
   salesSummary: (from: string, to: string) =>

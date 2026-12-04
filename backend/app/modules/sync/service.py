@@ -13,10 +13,12 @@ from app.modules.sync.schemas import SyncSaleResult, SyncSalesRequest, SyncSales
 async def sync_offline_sales(
     session: AsyncSession, user: User, data: SyncSalesRequest
 ) -> SyncSalesResponse:
+    shop_id = user.shop_id
     results: list[SyncSaleResult] = []
     for item in data.items:
         existing = await session.scalar(
             select(SyncLog).where(
+                SyncLog.shop_id == shop_id,
                 SyncLog.device_id == item.device_id,
                 SyncLog.entity_type == "sale",
                 SyncLog.entity_id == item.client_id,
@@ -31,8 +33,9 @@ async def sync_offline_sales(
         try:
             # Ensure device_id on sale payload
             sale_body = item.sale.model_copy(update={"device_id": item.device_id or data.device_id})
-            sale = await create_sale(session, user, sale_body)
+            sale = await create_sale(session, sale_body, user)
             log = SyncLog(
+                shop_id=shop_id,
                 device_id=item.device_id or data.device_id,
                 entity_type="sale",
                 entity_id=item.client_id,
@@ -46,6 +49,7 @@ async def sync_offline_sales(
         except Exception as exc:  # noqa: BLE001 — report per-item
             session.add(
                 SyncLog(
+                    shop_id=shop_id,
                     device_id=item.device_id or data.device_id,
                     entity_type="sale",
                     entity_id=item.client_id,

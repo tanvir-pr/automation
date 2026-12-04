@@ -78,11 +78,11 @@ async def low_stock_list(category: str | None = None) -> str:
     mime_type="application/json",
 )
 async def product_catalog() -> str:
-    async with mcp_session() as (session, _user):
+    async with mcp_session() as (session, user):
         products = (
             await session.scalars(
                 select(Product)
-                .where(Product.is_active.is_(True))
+                .where(Product.shop_id == user.shop_id, Product.is_active.is_(True))
                 .options(selectinload(Product.variants))
                 .order_by(Product.name)
                 .limit(200)
@@ -133,7 +133,7 @@ async def daily_sales_report() -> list[dict[str, str]]:
     # Top-sold hint from DB for richer prompt context
     top_line = "unknown"
     try:
-        async with mcp_session() as (session, _user):
+        async with mcp_session() as (session, user):
             row = (
                 await session.execute(
                     select(
@@ -144,7 +144,10 @@ async def daily_sales_report() -> list[dict[str, str]]:
                     .join(ProductVariant, SaleItem.variant_id == ProductVariant.id)
                     .join(Product, ProductVariant.product_id == Product.id)
                     .join(Sale, SaleItem.sale_id == Sale.id)
-                    .where(func.date(Sale.created_at) == date.today())
+                    .where(
+                        Sale.shop_id == user.shop_id,
+                        func.date(Sale.created_at) == date.today(),
+                    )
                     .group_by(Product.name, ProductVariant.name)
                     .order_by(func.coalesce(func.sum(SaleItem.qty), 0).desc())
                     .limit(1)

@@ -27,15 +27,15 @@ router = APIRouter(prefix="/api/v1/products", tags=["products"])
 async def create_product(
     body: ProductCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> ProductResponse:
-    return await service.create_product(session, body)
+    return await service.create_product(session, user.shop_id, body)
 
 
 @router.get("", response_model=ProductListResponse)
 async def list_products(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
     q: str | None = None,
     category: str | None = None,
     low_stock: bool | None = None,
@@ -43,16 +43,22 @@ async def list_products(
     page_size: int = Query(20, ge=1, le=200),
 ) -> ProductListResponse:
     return await service.list_products(
-        session, q=q, category=category, low_stock=low_stock, page=page, page_size=page_size
+        session,
+        user.shop_id,
+        q=q,
+        category=category,
+        low_stock=low_stock,
+        page=page,
+        page_size=page_size,
     )
 
 
 @router.get("/meta/categories", response_model=CategoryListResponse)
 async def product_categories(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> CategoryListResponse:
-    cats = await service.list_categories(session)
+    cats = await service.list_categories(session, user.shop_id)
     return CategoryListResponse(categories=cats)
 
 
@@ -60,9 +66,9 @@ async def product_categories(
 async def get_product(
     product_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> ProductResponse:
-    return await service.get_product(session, product_id)
+    return await service.get_product(session, user.shop_id, product_id)
 
 
 @router.patch("/{product_id}", response_model=ProductResponse)
@@ -70,18 +76,18 @@ async def update_product(
     product_id: UUID,
     body: ProductUpdate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> ProductResponse:
-    return await service.update_product(session, product_id, body)
+    return await service.update_product(session, user.shop_id, product_id, body)
 
 
 @router.delete("/{product_id}", response_model=ProductResponse)
 async def deactivate_product(
     product_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> ProductResponse:
-    return await service.deactivate_product(session, product_id)
+    return await service.deactivate_product(session, user.shop_id, product_id)
 
 
 @router.post(
@@ -93,9 +99,9 @@ async def add_variant(
     product_id: UUID,
     body: VariantCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> VariantResponse:
-    return await service.add_variant(session, product_id, body)
+    return await service.add_variant(session, user.shop_id, product_id, body)
 
 
 @router.patch("/variants/{variant_id}", response_model=VariantResponse)
@@ -103,6 +109,6 @@ async def update_variant(
     variant_id: UUID,
     body: VariantUpdate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> VariantResponse:
-    return await service.update_variant(session, variant_id, body)
+    return await service.update_variant(session, user.shop_id, variant_id, body)

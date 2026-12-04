@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    DEFAULT_TRIAL_DAYS: int = 14
+    REQUIRE_STRONG_JWT: bool = False
 
     # LLM / embedding (wired in steps 8–9)
     LLM_API_KEY: str = ""

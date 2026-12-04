@@ -12,6 +12,7 @@ from app.models.system import EmailLog
 
 async def send_email(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     to_email: str,
     subject: str,
@@ -20,6 +21,7 @@ async def send_email(
     meta: dict[str, Any] | None = None,
 ) -> EmailLog:
     log = EmailLog(
+        shop_id=shop_id,
         to_email=to_email.strip().lower(),
         subject=subject,
         body=body,

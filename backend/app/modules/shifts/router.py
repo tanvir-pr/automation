@@ -42,18 +42,18 @@ async def my_open_shift(
 async def get_shift(
     shift_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> ShiftResponse:
-    return await service.get_shift(session, shift_id)
+    return await service.get_shift(session, user.shop_id, shift_id)
 
 
 @router.get("/{shift_id}/summary", response_model=ShiftSummaryResponse)
 async def shift_summary(
     shift_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> ShiftSummaryResponse:
-    return await service.shift_summary(session, shift_id)
+    return await service.shift_summary(session, user.shop_id, shift_id)
 
 
 @router.post("/{shift_id}/close", response_model=ShiftResponse)
@@ -65,4 +65,4 @@ async def close_shift(
         User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))
     ],
 ) -> ShiftResponse:
-    return await service.close_shift(session, shift_id, body, user)
+    return await service.close_shift(session, user.shop_id, shift_id, body, user)

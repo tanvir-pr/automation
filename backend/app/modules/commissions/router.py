@@ -21,24 +21,24 @@ router = APIRouter(prefix="/api/v1/commissions", tags=["commissions"])
 @router.get("/rules", response_model=list[CommissionRuleResponse])
 async def rules(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> list[CommissionRuleResponse]:
-    return await service.list_rules(session)
+    return await service.list_rules(session, user.shop_id)
 
 
 @router.post("/rules", response_model=CommissionRuleResponse, status_code=status.HTTP_201_CREATED)
 async def create_rule(
     body: CommissionRuleCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> CommissionRuleResponse:
-    return await service.create_rule(session, body)
+    return await service.create_rule(session, user.shop_id, body)
 
 
 @router.get("/entries", response_model=list[CommissionEntryResponse])
 async def entries(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
     user_id: Annotated[UUID | None, Query()] = None,
 ) -> list[CommissionEntryResponse]:
-    return await service.list_entries(session, user_id)
+    return await service.list_entries(session, user.shop_id, user_id)

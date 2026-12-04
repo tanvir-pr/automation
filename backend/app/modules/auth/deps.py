@@ -1,3 +1,4 @@
+
 from collections.abc import Callable, Sequence
 from typing import Annotated
 from uuid import UUID
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.security import decode_access_token
 from app.db.session import get_db
-from app.models.enums import UserRole
+from app.models.enums import ShopStatus, UserRole
 from app.models.user import User
 from app.modules.auth.service import get_user_by_id
 
@@ -25,13 +26,21 @@ async def get_current_user(
         raise UnauthorizedError("Missing or invalid authorization token")
 
     try:
-        user_id: UUID = decode_access_token(credentials.credentials)
+        claims = decode_access_token(credentials.credentials)
     except (jwt.PyJWTError, ValueError):
         raise UnauthorizedError("Invalid or expired token") from None
 
-    user = await get_user_by_id(session, user_id)
+    user = await get_user_by_id(session, claims["user_id"])
     if user is None or not user.is_active:
         raise UnauthorizedError("Invalid or expired token")
+    if user.shop_id != claims["shop_id"]:
+        raise UnauthorizedError("Invalid or expired token")
+
+    shop = user.shop
+    if shop is None:
+        raise UnauthorizedError("Shop not found")
+    if shop.status == ShopStatus.suspended:
+        raise ForbiddenError("Shop is suspended")
     return user
 
 
@@ -44,3 +53,7 @@ def require_roles(*roles: UserRole) -> Callable[..., User]:
         return user
 
     return _checker
+
+
+def get_shop_id(user: Annotated[User, Depends(get_current_user)]) -> UUID:
+    return user.shop_id

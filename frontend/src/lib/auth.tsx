@@ -16,6 +16,14 @@ type AuthState = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  signupShop: (input: {
+    shop_name: string;
+    shop_slug?: string;
+    owner_name: string;
+    email: string;
+    password: string;
+    phone?: string;
+  }) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
 };
@@ -53,10 +61,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const tok = await api.login(email, password);
-      setToken(tok.access_token);
+  const afterAuth = useCallback(
+    async (accessToken: string) => {
+      setToken(accessToken);
       const me = await api.me();
       if (me.role === "staff") {
         setToken(null);
@@ -68,6 +75,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [router],
   );
 
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const tok = await api.login(email, password);
+      await afterAuth(tok.access_token);
+    },
+    [afterAuth],
+  );
+
+  const signupShop = useCallback(
+    async (input: {
+      shop_name: string;
+      shop_slug?: string;
+      owner_name: string;
+      email: string;
+      password: string;
+      phone?: string;
+    }) => {
+      const tok = await api.signupShop(input);
+      await afterAuth(tok.access_token);
+    },
+    [afterAuth],
+  );
+
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
@@ -75,8 +105,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, refresh }),
-    [user, loading, login, logout, refresh],
+    () => ({ user, loading, login, signupShop, logout, refresh }),
+    [user, loading, login, signupShop, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -13,6 +13,7 @@ from app.models.system import SmsLog
 
 async def send_sms(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     purpose: SmsPurpose,
     to_phone: str,
@@ -21,6 +22,7 @@ async def send_sms(
     meta: dict[str, Any] | None = None,
 ) -> SmsLog:
     log = SmsLog(
+        shop_id=shop_id,
         purpose=purpose,
         to_phone=to_phone,
         body=body,

@@ -24,10 +24,18 @@ def _day_bounds(from_date: date, to_date: date) -> tuple[datetime, datetime]:
 
 
 async def sales_summary(
-    session: AsyncSession, from_date: date, to_date: date, user_id: UUID | None = None
+    session: AsyncSession,
+    shop_id: UUID,
+    from_date: date,
+    to_date: date,
+    user_id: UUID | None = None,
 ) -> SalesSummaryResponse:
     start, end = _day_bounds(from_date, to_date)
-    sale_filter = [Sale.created_at >= start, Sale.created_at < end]
+    sale_filter = [
+        Sale.shop_id == shop_id,
+        Sale.created_at >= start,
+        Sale.created_at < end,
+    ]
     if user_id:
         sale_filter.append(Sale.user_id == user_id)
 
@@ -59,6 +67,7 @@ async def sales_summary(
             .join(Sale, Payment.sale_id == Sale.id)
             .where(
                 *sale_filter,
+                Payment.shop_id == shop_id,
                 Payment.payment_type == PaymentType.sale,
                 Payment.method == method,
             )
@@ -78,7 +87,12 @@ async def sales_summary(
         for item in sale.items:
             cost = Decimal("0")
             if item.batch_id:
-                batch = await session.get(Batch, item.batch_id)
+                batch = await session.scalar(
+                    select(Batch).where(
+                        Batch.id == item.batch_id,
+                        Batch.shop_id == shop_id,
+                    )
+                )
                 if batch:
                     cost = batch.cost_price * item.qty
             revenue = item.unit_price * item.qty - item.discount
@@ -96,7 +110,7 @@ async def sales_summary(
                 func.coalesce(func.sum(Sale.discount), 0),
             )
             .join(User, User.id == Sale.user_id)
-            .where(*sale_filter)
+            .where(*sale_filter, User.shop_id == shop_id)
             .group_by(Sale.user_id, User.name)
         )
     ).all()
@@ -129,11 +143,11 @@ async def sales_summary(
     )
 
 
-async def low_stock_report(session: AsyncSession) -> list[LowStockItem]:
+async def low_stock_report(session: AsyncSession, shop_id: UUID) -> list[LowStockItem]:
     variants = (
         await session.scalars(
             select(ProductVariant)
-            .where(ProductVariant.is_active.is_(True))
+            .where(ProductVariant.shop_id == shop_id, ProductVariant.is_active.is_(True))
             .options(selectinload(ProductVariant.product))
         )
     ).all()
@@ -154,12 +168,18 @@ async def low_stock_report(session: AsyncSession) -> list[LowStockItem]:
     return items
 
 
-async def expiring_report(session: AsyncSession, within_days: int = 30) -> list[ExpiringItem]:
+async def expiring_report(
+    session: AsyncSession, shop_id: UUID, within_days: int = 30
+) -> list[ExpiringItem]:
     cutoff = date.today() + timedelta(days=within_days)
     batches = (
         await session.scalars(
             select(Batch)
-            .where(Batch.expiry_date.is_not(None), Batch.expiry_date <= cutoff)
+            .where(
+                Batch.shop_id == shop_id,
+                Batch.expiry_date.is_not(None),
+                Batch.expiry_date <= cutoff,
+            )
             .options(selectinload(Batch.variant).selectinload(ProductVariant.product))
         )
     ).all()

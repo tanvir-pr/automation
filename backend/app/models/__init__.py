@@ -4,10 +4,12 @@ from app.models.automation import AgentAction, AutomationSettings
 from app.models.branch import Branch
 from app.models.commission import CommissionEntry, CommissionRule
 from app.models.customer import Customer
+from app.models.enums import ShopStatus
 from app.models.logistics import Delivery, Van
 from app.models.product import Batch, Product, ProductVariant
 from app.models.sales import Payment, Return, Sale, SaleItem
 from app.models.shift import CashClosing, Shift
+from app.models.shop import Shop, StaffInvite
 from app.models.stock import StockCount, StockCountLine, StockMovement
 from app.models.supplier import PurchaseInvoice, Supplier
 from app.models.system import EmailLog, KnowledgeChunk, ReceiptLog, SmsLog, SyncLog
@@ -34,7 +36,10 @@ __all__ = [
     "Sale",
     "SaleItem",
     "Shift",
+    "Shop",
+    "ShopStatus",
     "SmsLog",
+    "StaffInvite",
     "StockCount",
     "StockCountLine",
     "StockMovement",

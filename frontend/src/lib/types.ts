@@ -1,11 +1,20 @@
 export type UserRole = "admin" | "manager" | "staff";
 
+export type ShopBrief = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+};
+
 export type User = {
   id: string;
   name: string;
   email: string;
   role: UserRole;
   is_active: boolean;
+  shop_id?: string;
+  shop?: ShopBrief | null;
 };
 
 export type SalesSummary = {

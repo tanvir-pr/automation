@@ -7,10 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import StockMovementType
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class StockMovement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class StockMovement(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     """Insert-only source of truth for stock. Never update/delete rows in app logic."""
 
     __tablename__ = "stock_movements"
@@ -57,7 +57,7 @@ class StockMovement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     batch = relationship("Batch")
 
 
-class StockCount(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class StockCount(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "stock_counts"
 
     branch_id: Mapped[uuid.UUID | None] = mapped_column(

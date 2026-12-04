@@ -27,6 +27,7 @@ from app.models.system import KnowledgeChunk
 from app.models.user import User
 from app.modules.chat.tool_executors import execute_tool
 from app.modules.knowledge.service import ingest_directory, search_policy
+from app.tenant import DEFAULT_SHOP_ID
 
 
 async def main() -> None:
@@ -48,14 +49,16 @@ async def main() -> None:
         assert int(count or 0) >= 5, count
         print(f"ok knowledge_chunks={count}")
 
-        hit = await search_policy(session, "ডুপ্লিকেট কলম কি ফেরত নেওয়া যায়?")
+        hit = await search_policy(
+            session, DEFAULT_SHOP_ID, "ডুপ্লিকেট কলম কি ফেরত নেওয়া যায়?"
+        )
         assert hit["found"] is True, hit
         assert any("return" in (h.get("document_name") or "") for h in hit["hits"]) or any(
             "রিটার্ন" in h["text"] or "ফেরত" in h["text"] for h in hit["hits"]
         ), hit
         print("ok search return policy", hit["hits"][0]["document_name"])
 
-        miss = await search_policy(session, "xyzzy quantum moon cheese policy 99999")
+        miss = await search_policy(session, DEFAULT_SHOP_ID, "xyzzy quantum moon cheese policy 99999")
         # mock vectors may still match weakly — accept found=False OR weak distance filter
         print("ok search nonsense found=", miss["found"])
 

@@ -33,10 +33,10 @@ def _bill_no() -> str:
     return f"BILL-{datetime.now(UTC).strftime('%Y%m%d%H%M%S%f')}"
 
 
-async def _load_sale(session: AsyncSession, sale_id: UUID) -> Sale:
+async def _load_sale(session: AsyncSession, shop_id: UUID, sale_id: UUID) -> Sale:
     sale = await session.scalar(
         select(Sale)
-        .where(Sale.id == sale_id)
+        .where(Sale.id == sale_id, Sale.shop_id == shop_id)
         .options(selectinload(Sale.items), selectinload(Sale.payments))
     )
     if sale is None:
@@ -90,6 +90,7 @@ def _sale_response(
 
 async def _deliver_invoice(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     sale: Sale,
     phone: str | None,
@@ -124,6 +125,7 @@ async def _deliver_invoice(
     if phone:
         await send_sms(
             session,
+            shop_id,
             purpose=SmsPurpose.other,
             to_phone=phone,
             body=body,
@@ -136,6 +138,7 @@ async def _deliver_invoice(
     if email:
         await send_email(
             session,
+            shop_id,
             to_email=email,
             subject=f"Invoice {sale.bill_no}",
             body=body,
@@ -150,11 +153,17 @@ async def _deliver_invoice(
 
 
 async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> SaleResponse:
+    shop_id = user.shop_id
     line_rows: list[dict] = []
     subtotal = Decimal("0")
 
     for item in data.items:
-        variant = await session.get(ProductVariant, item.variant_id)
+        variant = await session.scalar(
+            select(ProductVariant).where(
+                ProductVariant.id == item.variant_id,
+                ProductVariant.shop_id == shop_id,
+            )
+        )
         if variant is None or not variant.is_active:
             raise NotFoundError(f"Variant not found: {item.variant_id}")
 
@@ -194,6 +203,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
 
     customer = await customers_service.resolve_customer_for_sale(
         session,
+        shop_id,
         customer_id=data.customer_id,
         phone=data.invoice_phone,
         email=data.invoice_email,
@@ -233,7 +243,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
     if credit_amount > 0:
         if customer is None:
             raise BusinessRuleError("Credit sale needs a customer (phone + email)")
-        due = await get_customer_due(session, customer.id)
+        due = await get_customer_due(session, shop_id, customer.id)
         if due + credit_amount > customer.credit_limit:
             raise BusinessRuleError(
                 f"Credit limit exceeded (due {due}, limit {customer.credit_limit})"
@@ -248,6 +258,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         )
 
     sale = Sale(
+        shop_id=shop_id,
         bill_no=_bill_no(),
         customer_id=customer.id if customer else None,
         user_id=user.id,
@@ -269,6 +280,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         await session.flush()
         session.add(
             StockMovement(
+                shop_id=shop_id,
                 variant_id=row["variant_id"],
                 batch_id=row["batch_id"],
                 movement_type=StockMovementType.sale,
@@ -285,6 +297,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
     for p in data.payments:
         session.add(
             Payment(
+                shop_id=shop_id,
                 payment_type=PaymentType.sale,
                 sale_id=sale.id,
                 customer_id=customer.id if customer else data.customer_id,
@@ -303,6 +316,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
     invoice_email = data.invoice_email or (customer.email if customer else None)
     delivery = await _deliver_invoice(
         session,
+        shop_id,
         sale=sale,
         phone=invoice_phone,
         email=invoice_email,
@@ -337,7 +351,13 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         },
     }
     session.add(
-        ReceiptLog(sale_id=sale.id, printed_by=user.id, is_copy=False, payload=payload)
+        ReceiptLog(
+            shop_id=shop_id,
+            sale_id=sale.id,
+            printed_by=user.id,
+            is_copy=False,
+            payload=payload,
+        )
     )
 
     try:
@@ -346,14 +366,15 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         await session.rollback()
         raise ConflictError("Duplicate transaction id or bill number") from exc
 
-    loaded = await _load_sale(session, sale.id)
+    loaded = await _load_sale(session, shop_id, sale.id)
     return _sale_response(loaded, invoice_delivery=delivery, loyalty=loyalty_info)
 
 
-async def list_sales(session: AsyncSession, limit: int = 50) -> list[SaleResponse]:
+async def list_sales(session: AsyncSession, shop_id: UUID, limit: int = 50) -> list[SaleResponse]:
     rows = (
         await session.scalars(
             select(Sale)
+            .where(Sale.shop_id == shop_id)
             .options(selectinload(Sale.items), selectinload(Sale.payments))
             .order_by(Sale.created_at.desc())
             .limit(limit)
@@ -362,10 +383,10 @@ async def list_sales(session: AsyncSession, limit: int = 50) -> list[SaleRespons
     return [_sale_response(s) for s in rows]
 
 
-async def get_sale_by_bill(session: AsyncSession, bill_no: str) -> SaleResponse:
+async def get_sale_by_bill(session: AsyncSession, shop_id: UUID, bill_no: str) -> SaleResponse:
     sale = await session.scalar(
         select(Sale)
-        .where(Sale.bill_no == bill_no)
+        .where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
         .options(selectinload(Sale.items), selectinload(Sale.payments))
     )
     if sale is None:
@@ -374,9 +395,11 @@ async def get_sale_by_bill(session: AsyncSession, bill_no: str) -> SaleResponse:
 
 
 async def reprint_receipt(
-    session: AsyncSession, bill_no: str, user: User
+    session: AsyncSession, shop_id: UUID, bill_no: str, user: User
 ) -> ReceiptResponse:
-    sale = await session.scalar(select(Sale).where(Sale.bill_no == bill_no))
+    sale = await session.scalar(
+        select(Sale).where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
+    )
     if sale is None:
         raise NotFoundError("Sale not found")
 
@@ -387,7 +410,13 @@ async def reprint_receipt(
         .limit(1)
     )
     payload = last.payload if last else {"bill_no": sale.bill_no, "total": str(sale.total)}
-    log = ReceiptLog(sale_id=sale.id, printed_by=user.id, is_copy=True, payload=payload)
+    log = ReceiptLog(
+        shop_id=shop_id,
+        sale_id=sale.id,
+        printed_by=user.id,
+        is_copy=True,
+        payload=payload,
+    )
     session.add(log)
     await session.commit()
     await session.refresh(log)
@@ -401,11 +430,11 @@ async def reprint_receipt(
 
 
 async def create_return(
-    session: AsyncSession, data: ReturnCreate, user: User
+    session: AsyncSession, shop_id: UUID, data: ReturnCreate, user: User
 ) -> ReturnResponse:
     sale = await session.scalar(
         select(Sale)
-        .where(Sale.bill_no == data.bill_no)
+        .where(Sale.bill_no == data.bill_no, Sale.shop_id == shop_id)
         .options(selectinload(Sale.items))
     )
     if sale is None:
@@ -417,7 +446,8 @@ async def create_return(
 
     already = await session.scalar(
         select(func.coalesce(func.sum(Return.qty), 0)).where(
-            Return.sale_item_id == item.id
+            Return.shop_id == shop_id,
+            Return.sale_item_id == item.id,
         )
     )
     already_qty = Decimal(already or 0)
@@ -430,6 +460,7 @@ async def create_return(
     refund = data.refund_amount if data.refund_amount is not None else (unit_net * data.qty)
 
     ret = Return(
+        shop_id=shop_id,
         sale_id=sale.id,
         sale_item_id=item.id,
         variant_id=item.variant_id,
@@ -447,6 +478,7 @@ async def create_return(
     if not data.is_damaged:
         session.add(
             StockMovement(
+                shop_id=shop_id,
                 variant_id=item.variant_id,
                 batch_id=item.batch_id,
                 movement_type=StockMovementType.customer_return,

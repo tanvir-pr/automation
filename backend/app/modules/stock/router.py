@@ -29,33 +29,33 @@ async def create_purchase(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> PurchaseResponse:
-    return await service.create_purchase(session, body, user)
+    return await service.create_purchase(session, user.shop_id, body, user)
 
 
 @purchases_router.get("", response_model=list[PurchaseResponse])
 async def list_purchases(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> list[PurchaseResponse]:
-    return await service.list_purchases(session)
+    return await service.list_purchases(session, user.shop_id)
 
 
 @purchases_router.get("/{purchase_id}", response_model=PurchaseResponse)
 async def get_purchase(
     purchase_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> PurchaseResponse:
-    return await service.get_purchase(session, purchase_id)
+    return await service.get_purchase(session, user.shop_id, purchase_id)
 
 
 @stock_router.get("/variants/{variant_id}", response_model=VariantStockResponse)
 async def get_variant_stock(
     variant_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> VariantStockResponse:
-    return await service.variant_stock(session, variant_id)
+    return await service.variant_stock(session, user.shop_id, variant_id)
 
 
 @stock_router.post(
@@ -68,7 +68,7 @@ async def create_adjustment(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> StockMovementResponse:
-    return await service.adjust_stock(session, body, user)
+    return await service.adjust_stock(session, user.shop_id, body, user)
 
 
 @stock_router.post(
@@ -81,12 +81,12 @@ async def create_stock_count(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> StockCountResponse:
-    return await service.create_stock_count(session, body, user)
+    return await service.create_stock_count(session, user.shop_id, body, user)
 
 
 @stock_router.get("/counts", response_model=list[StockCountResponse])
 async def list_stock_counts(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> list[StockCountResponse]:
-    return await service.list_stock_counts(session)
+    return await service.list_stock_counts(session, user.shop_id)

@@ -8,13 +8,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.models.enums import SmsPurpose, SyncStatus
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 # Matches Gemini gemini-embedding-001 with outputDimensionality=768.
 EMBEDDING_DIM = 768
 
 
-class ReceiptLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ReceiptLog(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "receipt_logs"
 
     sale_id: Mapped[uuid.UUID] = mapped_column(
@@ -31,7 +31,7 @@ class ReceiptLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     payload: Mapped[dict | None] = mapped_column(JSONB)
 
 
-class SmsLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class SmsLog(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "sms_logs"
 
     purpose: Mapped[SmsPurpose] = mapped_column(
@@ -50,7 +50,7 @@ class SmsLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     meta: Mapped[dict | None] = mapped_column(JSONB)
 
 
-class EmailLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class EmailLog(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "email_logs"
 
     to_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
@@ -65,7 +65,7 @@ class EmailLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     meta: Mapped[dict | None] = mapped_column(JSONB)
 
 
-class SyncLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class SyncLog(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "sync_logs"
 
     device_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
@@ -81,7 +81,7 @@ class SyncLog(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     error_message: Mapped[str | None] = mapped_column(Text)
 
 
-class KnowledgeChunk(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class KnowledgeChunk(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "knowledge_chunks"
 
     document_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)

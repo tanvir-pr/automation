@@ -7,15 +7,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import PaymentMethod, PaymentType
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class Sale(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Sale(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     """Immutable after save — corrections via returns."""
 
     __tablename__ = "sales"
+    __table_args__ = (UniqueConstraint("shop_id", "bill_no", name="uq_sale_shop_bill_no"),)
 
-    bill_no: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    bill_no: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("customers.id", ondelete="SET NULL"),
@@ -78,7 +79,7 @@ class SaleItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     batch = relationship("Batch")
 
 
-class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Payment(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "payments"
     __table_args__ = (UniqueConstraint("txn_id", name="uq_payments_txn_id"),)
 
@@ -122,7 +123,7 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sale = relationship("Sale", back_populates="payments")
 
 
-class Return(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Return(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "returns"
 
     sale_id: Mapped[uuid.UUID] = mapped_column(

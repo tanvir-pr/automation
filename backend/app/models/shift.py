@@ -7,10 +7,10 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class Shift(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Shift(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "shifts"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -31,7 +31,7 @@ class Shift(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     cash_closing = relationship("CashClosing", back_populates="shift", uselist=False)
 
 
-class CashClosing(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class CashClosing(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "cash_closings"
 
     shift_id: Mapped[uuid.UUID] = mapped_column(

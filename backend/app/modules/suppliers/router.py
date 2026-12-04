@@ -23,17 +23,17 @@ router = APIRouter(prefix="/api/v1/suppliers", tags=["suppliers"])
 async def create_supplier(
     body: SupplierCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> SupplierResponse:
-    return await service.create_supplier(session, body)
+    return await service.create_supplier(session, user.shop_id, body)
 
 
 @router.get("", response_model=list[SupplierResponse])
 async def list_suppliers(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> list[SupplierResponse]:
-    return await service.list_suppliers(session)
+    return await service.list_suppliers(session, user.shop_id)
 
 
 @router.post(
@@ -47,4 +47,4 @@ async def pay_supplier(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> SupplierPaymentResponse:
-    return await service.pay_supplier(session, supplier_id, body, user)
+    return await service.pay_supplier(session, user.shop_id, supplier_id, body, user)

@@ -18,21 +18,28 @@ POS + AI agent for stationery / general stores (Phitron final project).
 
 | Item | URL |
 | --- | --- |
-| Git repo | https://github.com/tanvir-pr/find |
-| Google Drive video | *(paste your Drive demo link here)* |
-| Live Swagger | https://dokan-assistant-api.vercel.app/docs |
+| Git repo | https://github.com/tanvir-pr/auto |
+| Live Swagger | https://dokan-auto-api.vercel.app/docs |
 
 Also live:
-- Frontend: https://dokan-assistant.vercel.app
-- API health: https://dokan-assistant-api.vercel.app/health
+- Frontend: https://dokan-auto.vercel.app
+- API health: https://dokan-auto-api.vercel.app/health
+
+## Multi-tenant auth (Phase 1)
+
+- `POST /api/v1/auth/signup-shop` — creates a shop + owner (`admin`) and returns JWT (`sub`, `shop_id`, `role`).
+- `POST /api/v1/auth/invite` — owner/manager invites staff/manager (returns invite token).
+- `POST /api/v1/auth/accept-invite` — set password and join the shop.
+- `POST /api/v1/auth/login` — shop-scoped JWT; suspended shops are blocked.
+- All business queries filter by `shop_id` (cross-tenant IDs → 404).
 
 ## Setup
 
 ### 1. Clone
 
 ```bash
-git clone https://github.com/tanvir-pr/find.git
-cd find
+git clone https://github.com/tanvir-pr/auto.git
+cd auto
 ```
 
 ### 2. Backend `.env`
@@ -47,6 +54,8 @@ Edit at least:
 ```env
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:55432/dokan_assistant
 JWT_SECRET_KEY=change-me-to-a-long-random-string
+DEFAULT_TRIAL_DAYS=14
+CORS_ORIGINS=http://localhost:3000,https://dokan-auto.vercel.app
 
 # Optional — real LLM/embeddings (empty → mock)
 LLM_API_KEY=

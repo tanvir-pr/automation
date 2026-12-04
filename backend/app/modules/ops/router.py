@@ -36,9 +36,9 @@ async def daily_summary_sms(
 async def send_offers(
     body: OfferSendRequest,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> OfferSendResult:
-    return await service.send_offers(session, body)
+    return await service.send_offers(session, user.shop_id, body)
 
 
 @router.post("/purchases/import-csv", response_model=PurchaseResponse, status_code=status.HTTP_201_CREATED)

@@ -97,6 +97,9 @@ export function PortalShell({ children }: { children: ReactNode }) {
         </Link>
         <div className="shell-user-card mt-3">
           <p className="text-sm font-medium text-[var(--sidebar-text)]">{user.name}</p>
+          {user.shop?.name ? (
+            <p className="text-xs text-[var(--muted)]">{user.shop.name}</p>
+          ) : null}
           <p className="text-xs capitalize text-[var(--sidebar-muted)]">{user.role}</p>
         </div>
         {queued > 0 ? (

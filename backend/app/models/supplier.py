@@ -7,10 +7,10 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Supplier(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "suppliers"
 
     name: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -20,7 +20,7 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     purchase_invoices = relationship("PurchaseInvoice", back_populates="supplier")
 
 
-class PurchaseInvoice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class PurchaseInvoice(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "purchase_invoices"
 
     supplier_id: Mapped[uuid.UUID] = mapped_column(

@@ -7,6 +7,14 @@ class UserRole(str, enum.Enum):
     staff = "staff"
 
 
+class ShopStatus(str, enum.Enum):
+    trial = "trial"
+    active = "active"
+    free = "free"
+    past_due = "past_due"
+    suspended = "suspended"
+
+
 class StockMovementType(str, enum.Enum):
     purchase = "purchase"
     sale = "sale"

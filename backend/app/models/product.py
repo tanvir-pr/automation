@@ -7,10 +7,10 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Product(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "products"
 
     name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
@@ -23,11 +23,14 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
 
 
-class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ProductVariant(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     """Barcode + low_stock live here (A2 dual price, D4 variants)."""
 
     __tablename__ = "product_variants"
-    __table_args__ = (UniqueConstraint("product_id", "name", name="uq_variant_product_name"),)
+    __table_args__ = (
+        UniqueConstraint("product_id", "name", name="uq_variant_product_name"),
+        UniqueConstraint("shop_id", "barcode", name="uq_variant_shop_barcode"),
+    )
 
     product_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -36,7 +39,7 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    barcode: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    barcode: Mapped[str | None] = mapped_column(String(64), index=True)
     retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     dealer_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     low_stock_threshold: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=0, nullable=False)
@@ -46,7 +49,7 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     batches = relationship("Batch", back_populates="variant")
 
 
-class Batch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Batch(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     """initial_qty is purchase reference only — current stock from stock_movements."""
 
     __tablename__ = "batches"

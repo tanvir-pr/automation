@@ -24,15 +24,22 @@ from app.modules.stock.schemas import (
 
 
 async def create_purchase(
-    session: AsyncSession, data: PurchaseCreate, user: User
+    session: AsyncSession, shop_id: UUID, data: PurchaseCreate, user: User
 ) -> PurchaseResponse:
-    supplier = await session.get(Supplier, data.supplier_id)
+    supplier = await session.scalar(
+        select(Supplier).where(Supplier.id == data.supplier_id, Supplier.shop_id == shop_id)
+    )
     if supplier is None:
         raise NotFoundError("Supplier not found")
 
     variant_ids = {line.variant_id for line in data.lines}
     variants = (
-        await session.scalars(select(ProductVariant).where(ProductVariant.id.in_(variant_ids)))
+        await session.scalars(
+            select(ProductVariant).where(
+                ProductVariant.id.in_(variant_ids),
+                ProductVariant.shop_id == shop_id,
+            )
+        )
     ).all()
     found = {v.id for v in variants}
     missing = variant_ids - found
@@ -41,6 +48,7 @@ async def create_purchase(
 
     total = sum((line.qty * line.cost_price for line in data.lines), Decimal("0"))
     invoice = PurchaseInvoice(
+        shop_id=shop_id,
         supplier_id=data.supplier_id,
         invoice_no=data.invoice_no.strip(),
         invoice_date=data.invoice_date,
@@ -54,6 +62,7 @@ async def create_purchase(
 
     for line in data.lines:
         batch = Batch(
+            shop_id=shop_id,
             variant_id=line.variant_id,
             purchase_invoice_id=invoice.id,
             initial_qty=line.qty,
@@ -65,6 +74,7 @@ async def create_purchase(
 
         session.add(
             StockMovement(
+                shop_id=shop_id,
                 variant_id=line.variant_id,
                 batch_id=batch.id,
                 movement_type=StockMovementType.purchase,
@@ -80,17 +90,18 @@ async def create_purchase(
     await session.commit()
     loaded = await session.scalar(
         select(PurchaseInvoice)
-        .where(PurchaseInvoice.id == invoice.id)
+        .where(PurchaseInvoice.id == invoice.id, PurchaseInvoice.shop_id == shop_id)
         .options(selectinload(PurchaseInvoice.batches))
     )
     assert loaded is not None
     return PurchaseResponse.model_validate(loaded)
 
 
-async def list_purchases(session: AsyncSession) -> list[PurchaseResponse]:
+async def list_purchases(session: AsyncSession, shop_id: UUID) -> list[PurchaseResponse]:
     rows = (
         await session.scalars(
             select(PurchaseInvoice)
+            .where(PurchaseInvoice.shop_id == shop_id)
             .options(selectinload(PurchaseInvoice.batches))
             .order_by(PurchaseInvoice.created_at.desc())
         )
@@ -98,10 +109,12 @@ async def list_purchases(session: AsyncSession) -> list[PurchaseResponse]:
     return [PurchaseResponse.model_validate(r) for r in rows]
 
 
-async def get_purchase(session: AsyncSession, purchase_id: UUID) -> PurchaseResponse:
+async def get_purchase(
+    session: AsyncSession, shop_id: UUID, purchase_id: UUID
+) -> PurchaseResponse:
     invoice = await session.scalar(
         select(PurchaseInvoice)
-        .where(PurchaseInvoice.id == purchase_id)
+        .where(PurchaseInvoice.id == purchase_id, PurchaseInvoice.shop_id == shop_id)
         .options(selectinload(PurchaseInvoice.batches))
     )
     if invoice is None:
@@ -110,18 +123,29 @@ async def get_purchase(session: AsyncSession, purchase_id: UUID) -> PurchaseResp
 
 
 async def adjust_stock(
-    session: AsyncSession, data: StockAdjustmentCreate, user: User
+    session: AsyncSession, shop_id: UUID, data: StockAdjustmentCreate, user: User
 ) -> StockMovementResponse:
     if data.qty_delta == 0:
         raise BusinessRuleError("qty_delta cannot be zero")
 
-    variant = await session.get(ProductVariant, data.variant_id)
+    variant = await session.scalar(
+        select(ProductVariant).where(
+            ProductVariant.id == data.variant_id,
+            ProductVariant.shop_id == shop_id,
+        )
+    )
     if variant is None:
         raise NotFoundError("Variant not found")
 
     if data.batch_id:
-        batch = await session.get(Batch, data.batch_id)
-        if batch is None or batch.variant_id != data.variant_id:
+        batch = await session.scalar(
+            select(Batch).where(
+                Batch.id == data.batch_id,
+                Batch.shop_id == shop_id,
+                Batch.variant_id == data.variant_id,
+            )
+        )
+        if batch is None:
             raise NotFoundError("Batch not found for this variant")
 
     current = await get_variant_stock(session, data.variant_id)
@@ -129,6 +153,7 @@ async def adjust_stock(
         raise BusinessRuleError(f"স্টকে মাত্র {current} আছে")
 
     movement = StockMovement(
+        shop_id=shop_id,
         variant_id=data.variant_id,
         batch_id=data.batch_id,
         movement_type=StockMovementType.adjustment,
@@ -154,8 +179,15 @@ async def adjust_stock(
     )
 
 
-async def variant_stock(session: AsyncSession, variant_id: UUID) -> VariantStockResponse:
-    variant = await session.get(ProductVariant, variant_id)
+async def variant_stock(
+    session: AsyncSession, shop_id: UUID, variant_id: UUID
+) -> VariantStockResponse:
+    variant = await session.scalar(
+        select(ProductVariant).where(
+            ProductVariant.id == variant_id,
+            ProductVariant.shop_id == shop_id,
+        )
+    )
     if variant is None:
         raise NotFoundError("Variant not found")
     return VariantStockResponse(
@@ -165,9 +197,10 @@ async def variant_stock(session: AsyncSession, variant_id: UUID) -> VariantStock
 
 
 async def create_stock_count(
-    session: AsyncSession, data: StockCountCreate, user: User
+    session: AsyncSession, shop_id: UUID, data: StockCountCreate, user: User
 ) -> StockCountResponse:
     count = StockCount(
+        shop_id=shop_id,
         branch_id=data.branch_id or user.branch_id,
         counted_by=user.id,
         note=data.note,
@@ -176,7 +209,12 @@ async def create_stock_count(
     await session.flush()
 
     for line in data.lines:
-        variant = await session.get(ProductVariant, line.variant_id)
+        variant = await session.scalar(
+            select(ProductVariant).where(
+                ProductVariant.id == line.variant_id,
+                ProductVariant.shop_id == shop_id,
+            )
+        )
         if variant is None:
             raise NotFoundError(f"Variant not found: {line.variant_id}")
         system_qty = await get_variant_stock(session, line.variant_id)
@@ -193,6 +231,7 @@ async def create_stock_count(
         if data.apply_adjustments and diff != 0:
             session.add(
                 StockMovement(
+                    shop_id=shop_id,
                     variant_id=line.variant_id,
                     movement_type=StockMovementType.adjustment,
                     qty=diff,
@@ -207,17 +246,18 @@ async def create_stock_count(
     await session.commit()
     loaded = await session.scalar(
         select(StockCount)
-        .where(StockCount.id == count.id)
+        .where(StockCount.id == count.id, StockCount.shop_id == shop_id)
         .options(selectinload(StockCount.lines))
     )
     assert loaded is not None
     return StockCountResponse.model_validate(loaded)
 
 
-async def list_stock_counts(session: AsyncSession) -> list[StockCountResponse]:
+async def list_stock_counts(session: AsyncSession, shop_id: UUID) -> list[StockCountResponse]:
     rows = (
         await session.scalars(
             select(StockCount)
+            .where(StockCount.shop_id == shop_id)
             .options(selectinload(StockCount.lines))
             .order_by(StockCount.created_at.desc())
         )

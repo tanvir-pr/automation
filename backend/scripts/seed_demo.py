@@ -19,15 +19,18 @@ from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal
 from app.models.branch import Branch
 from app.models.customer import Customer
-from app.models.enums import PaymentMethod, PaymentType, StockMovementType, UserRole
+from app.models.enums import PaymentMethod, PaymentType, ShopStatus, StockMovementType, UserRole
 from app.models.product import Batch, Product, ProductVariant
 from app.models.sales import Payment, Sale, SaleItem
 from app.models.shift import CashClosing, Shift
 from app.models.stock import StockMovement
 from app.models.supplier import PurchaseInvoice, Supplier
+from app.models.shop import Shop
 from app.models.user import User
+from app.tenant import DEFAULT_SHOP_ID
 
 UTC = ZoneInfo("UTC")
+SHOP_ID = DEFAULT_SHOP_ID
 SEED_MARKER = "SEED-BAG-ORIG"
 
 # Business tables only — keep users, branches, knowledge_chunks.
@@ -64,6 +67,23 @@ async def _wipe_business_data(session) -> None:
     print("  wiped business tables (dummy/test rows removed)")
 
 
+async def _ensure_default_shop(session) -> Shop:
+    shop = await session.get(Shop, SHOP_ID)
+    if shop:
+        return shop
+    shop = Shop(
+        id=SHOP_ID,
+        name="Default Shop",
+        slug="default",
+        status=ShopStatus.active,
+        billing_email="owner@example.com",
+    )
+    session.add(shop)
+    await session.flush()
+    print("  default shop")
+    return shop
+
+
 async def _ensure_user(
     session, *, name: str, email: str, password: str, role: UserRole, branch_id
 ) -> User:
@@ -73,9 +93,11 @@ async def _ensure_user(
         user.role = role
         user.is_active = True
         user.branch_id = branch_id
+        user.shop_id = SHOP_ID
         await session.flush()
         return user
     user = User(
+        shop_id=SHOP_ID,
         name=name,
         email=email,
         password_hash=hash_password(password),
@@ -90,7 +112,9 @@ async def _ensure_user(
 
 
 async def _ensure_branch(session) -> Branch:
-    branch = await session.scalar(select(Branch).where(Branch.code == "MAIN"))
+    branch = await session.scalar(
+        select(Branch).where(Branch.shop_id == SHOP_ID, Branch.code == "MAIN")
+    )
     if branch:
         branch.name = "মিরপুর স্টেশনারি শপ"
         branch.address = "Mirpur-10, Dhaka"
@@ -99,6 +123,7 @@ async def _ensure_branch(session) -> Branch:
         await session.flush()
         return branch
     branch = Branch(
+        shop_id=SHOP_ID,
         name="মিরপুর স্টেশনারি শপ",
         code="MAIN",
         address="Mirpur-10, Dhaka",
@@ -130,7 +155,10 @@ async def main() -> None:
             await _wipe_business_data(session)
         else:
             existing = await session.scalar(
-                select(ProductVariant).where(ProductVariant.barcode == SEED_MARKER)
+                select(ProductVariant).where(
+                    ProductVariant.shop_id == SHOP_ID,
+                    ProductVariant.barcode == SEED_MARKER,
+                )
             )
             if existing:
                 print("seed_demo already applied (SEED-BAG-ORIG exists) — skip")
@@ -138,6 +166,7 @@ async def main() -> None:
                 return
 
         print("seeding shop data…")
+        await _ensure_default_shop(session)
         branch = await _ensure_branch(session)
         admin = await _ensure_user(
             session,
@@ -167,11 +196,13 @@ async def main() -> None:
 
         # --- suppliers (real Dhaka wholesale areas) ---
         stationery = Supplier(
+            shop_id=SHOP_ID,
             name="নবাবপুর স্টেশনারি সাপ্লাই",
             phone="01811112233",
             address="Nawabpur Road, Dhaka",
         )
         adhesives = Supplier(
+            shop_id=SHOP_ID,
             name="চকবাজার আঠা ও কালি সেন্টার",
             phone="01822223344",
             address="Chawk Bazar, Dhaka",
@@ -327,6 +358,7 @@ async def main() -> None:
         variant_by_barcode: dict[str, ProductVariant] = {}
         for spec in products_spec:
             product = Product(
+                shop_id=SHOP_ID,
                 name=spec["name"],
                 category=spec["category"],
                 unit="pcs",
@@ -337,6 +369,7 @@ async def main() -> None:
             await session.flush()
             for v in spec["variants"]:
                 variant = ProductVariant(
+                    shop_id=SHOP_ID,
                     product_id=product.id,
                     name=v["name"],
                     barcode=v["barcode"],
@@ -388,6 +421,7 @@ async def main() -> None:
             supplier = lines[0][5]
             total = sum((qty * cost for _, _, qty, cost, _, _ in lines), Decimal("0"))
             inv = PurchaseInvoice(
+                shop_id=SHOP_ID,
                 supplier_id=supplier.id,
                 invoice_no=inv_no,
                 invoice_date=today - timedelta(days=60),
@@ -400,6 +434,7 @@ async def main() -> None:
             for barcode, _, qty, cost, expiry, _ in lines:
                 variant = variant_by_barcode[barcode]
                 batch = Batch(
+                    shop_id=SHOP_ID,
                     variant_id=variant.id,
                     purchase_invoice_id=inv.id,
                     initial_qty=qty,
@@ -411,6 +446,7 @@ async def main() -> None:
                 batch_by_barcode[barcode] = batch
                 session.add(
                     StockMovement(
+                        shop_id=SHOP_ID,
                         variant_id=variant.id,
                         batch_id=batch.id,
                         movement_type=StockMovementType.purchase,
@@ -425,6 +461,7 @@ async def main() -> None:
         print("  purchases/batches")
 
         karim = Customer(
+            shop_id=SHOP_ID,
             name="Karim Dealer",
             phone="01910000001",
             email="karim@example.com",
@@ -434,6 +471,7 @@ async def main() -> None:
             loyalty_points=120,
         )
         rahima = Customer(
+            shop_id=SHOP_ID,
             name="Rahima Retail",
             phone="01910000002",
             email="rahima@example.com",
@@ -443,6 +481,7 @@ async def main() -> None:
             loyalty_points=40,
         )
         walkin = Customer(
+            shop_id=SHOP_ID,
             name="Walk-in Banani",
             phone="01910000003",
             email="walkin.banani@example.com",
@@ -481,6 +520,7 @@ async def main() -> None:
                 line_rows.append((variant, batch, qty, unit))
             total = subtotal - discount
             sale = Sale(
+                shop_id=SHOP_ID,
                 bill_no=f"{bill_prefix}-{when.strftime('%Y%m%d')}-{bill_seq:04d}",
                 customer_id=customer.id if customer else None,
                 user_id=cashier.id,
@@ -509,6 +549,7 @@ async def main() -> None:
                 )
                 session.add(
                     StockMovement(
+                        shop_id=SHOP_ID,
                         variant_id=variant.id,
                         batch_id=batch.id,
                         movement_type=StockMovementType.sale,
@@ -525,6 +566,7 @@ async def main() -> None:
             for method, amount in payments:
                 session.add(
                     Payment(
+                        shop_id=SHOP_ID,
                         payment_type=PaymentType.sale,
                         sale_id=sale.id,
                         customer_id=customer.id if customer else None,
@@ -576,6 +618,7 @@ async def main() -> None:
             )
 
         shift = Shift(
+            shop_id=SHOP_ID,
             user_id=staff.id,
             branch_id=branch.id,
             opened_at=datetime.now(UTC) - timedelta(hours=4),
@@ -648,6 +691,7 @@ async def main() -> None:
 
         session.add(
             Payment(
+                shop_id=SHOP_ID,
                 payment_type=PaymentType.customer_collection,
                 customer_id=karim.id,
                 method=PaymentMethod.bkash,
@@ -688,6 +732,7 @@ async def main() -> None:
             )
 
         closed_shift = Shift(
+            shop_id=SHOP_ID,
             user_id=staff.id,
             branch_id=branch.id,
             opened_at=datetime.now(UTC) - timedelta(days=1, hours=8),
@@ -698,6 +743,7 @@ async def main() -> None:
         await session.flush()
         session.add(
             CashClosing(
+                shop_id=SHOP_ID,
                 shift_id=closed_shift.id,
                 expected_cash=Decimal("1850.00"),
                 counted_cash=Decimal("1840.00"),
@@ -711,6 +757,7 @@ async def main() -> None:
         )
         session.add(
             Payment(
+                shop_id=SHOP_ID,
                 payment_type=PaymentType.supplier_payment,
                 supplier_id=stationery.id,
                 purchase_invoice_id=first_inv.id if first_inv else None,

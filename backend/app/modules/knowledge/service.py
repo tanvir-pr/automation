@@ -6,6 +6,9 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
+
+from app.tenant import DEFAULT_SHOP_ID
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,8 +36,12 @@ def _content_hash(document_name: str, chunk_index: int, text: str) -> str:
 
 
 async def ingest_directory(
-    session: AsyncSession, knowledge_dir: Path | None = None
+    session: AsyncSession,
+    knowledge_dir: Path | None = None,
+    *,
+    shop_id: UUID | None = None,
 ) -> dict[str, Any]:
+    tenant_id = shop_id or DEFAULT_SHOP_ID
     root = knowledge_dir or DEFAULT_KNOWLEDGE_DIR
     files = sorted(root.glob("*.md"))
     if not files:
@@ -55,7 +62,8 @@ async def ingest_directory(
             for row in (
                 await session.scalars(
                     select(KnowledgeChunk.content_hash).where(
-                        KnowledgeChunk.document_name == path.name
+                        KnowledgeChunk.shop_id == tenant_id,
+                        KnowledgeChunk.document_name == path.name,
                     )
                 )
             ).all()
@@ -71,12 +79,16 @@ async def ingest_directory(
             continue
 
         await session.execute(
-            delete(KnowledgeChunk).where(KnowledgeChunk.document_name == path.name)
+            delete(KnowledgeChunk).where(
+                KnowledgeChunk.shop_id == tenant_id,
+                KnowledgeChunk.document_name == path.name,
+            )
         )
         vectors = await client.embed(pieces)
         for idx, (piece, vector) in enumerate(zip(pieces, vectors, strict=True)):
             session.add(
                 KnowledgeChunk(
+                    shop_id=tenant_id,
                     document_name=path.name,
                     chunk_index=idx,
                     chunk_text=piece,
@@ -100,13 +112,13 @@ _NOT_FOUND = "এই বিষয়ে দোকানের ডকুমেন
 
 
 async def _keyword_fallback(
-    session: AsyncSession, query: str, *, top_k: int
+    session: AsyncSession, shop_id: UUID, query: str, *, top_k: int
 ) -> list[dict[str, Any]]:
     """Simple ILIKE fallback when vector distance is weak (esp. mock embeddings)."""
     tokens = [t for t in query.replace("?", " ").split() if len(t) >= 2][:6]
     if not tokens:
         return []
-    stmt = select(KnowledgeChunk)
+    stmt = select(KnowledgeChunk).where(KnowledgeChunk.shop_id == shop_id)
     for token in tokens:
         stmt = stmt.where(KnowledgeChunk.chunk_text.ilike(f"%{token}%"))
     # If AND is too strict, try OR on distinctive tokens
@@ -115,7 +127,8 @@ async def _keyword_fallback(
         from sqlalchemy import or_
 
         stmt = select(KnowledgeChunk).where(
-            or_(*[KnowledgeChunk.chunk_text.ilike(f"%{t}%") for t in tokens])
+            KnowledgeChunk.shop_id == shop_id,
+            or_(*[KnowledgeChunk.chunk_text.ilike(f"%{t}%") for t in tokens]),
         )
         rows = (await session.scalars(stmt.limit(top_k))).all()
     return [
@@ -133,6 +146,7 @@ async def _keyword_fallback(
 
 async def search_policy(
     session: AsyncSession,
+    shop_id: UUID,
     query: str,
     *,
     top_k: int = 4,
@@ -155,7 +169,10 @@ async def search_policy(
             KnowledgeChunk.meta,
             distance_expr.label("distance"),
         )
-        .where(KnowledgeChunk.embedding.is_not(None))
+        .where(
+            KnowledgeChunk.shop_id == shop_id,
+            KnowledgeChunk.embedding.is_not(None),
+        )
         .order_by(distance_expr)
         .limit(top_k)
     )
@@ -176,7 +193,7 @@ async def search_policy(
         )
 
     if not hits:
-        hits = await _keyword_fallback(session, q, top_k=top_k)
+        hits = await _keyword_fallback(session, shop_id, q, top_k=top_k)
 
     if not hits:
         return {"found": False, "message": _NOT_FOUND, "hits": []}

@@ -71,6 +71,7 @@ def _assert_tool_allowed(user: User, name: str) -> None:
 
 async def check_stock(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "check_stock")
+    shop_id = user.shop_id
     query = str(args.get("query") or "").strip()
     if not query:
         return _dump({"error": "query required"})
@@ -80,6 +81,7 @@ async def check_stock(session: AsyncSession, user: User, args: dict[str, Any]) -
             select(Product)
             .options(selectinload(Product.variants))
             .where(
+                Product.shop_id == shop_id,
                 Product.is_active.is_(True),
                 or_(
                     Product.name.ilike(pattern),
@@ -112,8 +114,9 @@ async def check_stock(session: AsyncSession, user: User, args: dict[str, Any]) -
 
 async def low_stock_list(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "low_stock_list")
+    shop_id = user.shop_id
     category = args.get("category")
-    rows = await reports_service.low_stock_report(session)
+    rows = await reports_service.low_stock_report(session, shop_id)
     if category:
         cat = str(category).lower()
         # filter via product category — report has product_name only; re-query lightly
@@ -122,6 +125,8 @@ async def low_stock_list(session: AsyncSession, user: User, args: dict[str, Any]
                 select(ProductVariant)
                 .join(Product)
                 .where(
+                    ProductVariant.shop_id == shop_id,
+                    Product.shop_id == shop_id,
                     ProductVariant.is_active.is_(True),
                     Product.category.ilike(cat),
                 )
@@ -162,8 +167,9 @@ async def low_stock_list(session: AsyncSession, user: User, args: dict[str, Any]
 
 async def expiring_items(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "expiring_items")
+    shop_id = user.shop_id
     within = int(args.get("within_days") or 30)
-    rows = await reports_service.expiring_report(session, within_days=within)
+    rows = await reports_service.expiring_report(session, shop_id, within_days=within)
     return _dump(
         {
             "within_days": within,
@@ -184,18 +190,22 @@ async def expiring_items(session: AsyncSession, user: User, args: dict[str, Any]
 
 async def sales_summary(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "sales_summary")
+    shop_id = user.shop_id
     period = str(args.get("period") or "today")
     from_date, to_date = _period_bounds(period)
     staff_id = None
     staff_name = args.get("staff_name")
     if staff_name:
         staff = await session.scalar(
-            select(User).where(User.name.ilike(f"%{str(staff_name).strip()}%"))
+            select(User).where(
+                User.shop_id == shop_id,
+                User.name.ilike(f"%{str(staff_name).strip()}%"),
+            )
         )
         if staff:
             staff_id = staff.id
     summary = await reports_service.sales_summary(
-        session, from_date, to_date, user_id=staff_id
+        session, shop_id, from_date, to_date, user_id=staff_id
     )
     payload = summary.model_dump()
     if user.role == UserRole.staff:
@@ -206,6 +216,7 @@ async def sales_summary(session: AsyncSession, user: User, args: dict[str, Any])
 
 async def reorder_suggestion(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "reorder_suggestion")
+    shop_id = user.shop_id
     lookback = int(args.get("lookback_days") or 28)
     cover = int(args.get("cover_days") or 14)
     category = args.get("category")
@@ -217,7 +228,7 @@ async def reorder_suggestion(session: AsyncSession, user: User, args: dict[str, 
             func.coalesce(func.sum(SaleItem.qty), 0),
         )
         .join(Sale, SaleItem.sale_id == Sale.id)
-        .where(Sale.created_at >= start)
+        .where(Sale.shop_id == shop_id, Sale.created_at >= start)
         .group_by(SaleItem.variant_id)
     )
     sold_map = {row[0]: Decimal(row[1]) for row in (await session.execute(stmt)).all()}
@@ -225,7 +236,12 @@ async def reorder_suggestion(session: AsyncSession, user: User, args: dict[str, 
     v_stmt = (
         select(ProductVariant)
         .join(Product)
-        .where(ProductVariant.is_active.is_(True), Product.is_active.is_(True))
+        .where(
+            ProductVariant.shop_id == shop_id,
+            Product.shop_id == shop_id,
+            ProductVariant.is_active.is_(True),
+            Product.is_active.is_(True),
+        )
         .options(selectinload(ProductVariant.product))
     )
     if category:
@@ -265,6 +281,7 @@ async def reorder_suggestion(session: AsyncSession, user: User, args: dict[str, 
 
 async def seasonal_top_products(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "seasonal_top_products")
+    shop_id = user.shop_id
     season = args.get("season")
     month = args.get("month")
     category = args.get("category")
@@ -294,6 +311,7 @@ async def seasonal_top_products(session: AsyncSession, user: User, args: dict[st
         )
         .join(Sale, SaleItem.sale_id == Sale.id)
         .where(
+            Sale.shop_id == shop_id,
             Sale.created_at >= start,
             Sale.created_at < end,
             func.extract("month", Sale.created_at).in_(months),
@@ -305,8 +323,10 @@ async def seasonal_top_products(session: AsyncSession, user: User, args: dict[st
     rows = (await session.execute(stmt)).all()
     items = []
     for variant_id, qty, revenue in rows:
-        variant = await session.get(
-            ProductVariant, variant_id, options=[selectinload(ProductVariant.product)]
+        variant = await session.scalar(
+            select(ProductVariant)
+            .where(ProductVariant.id == variant_id, ProductVariant.shop_id == shop_id)
+            .options(selectinload(ProductVariant.product))
         )
         if variant is None or variant.product is None:
             continue
@@ -335,8 +355,9 @@ async def seasonal_top_products(session: AsyncSession, user: User, args: dict[st
 
 async def customer_due(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "customer_due")
+    shop_id = user.shop_id
     query = str(args.get("query") or "").strip()
-    stmt = select(Customer)
+    stmt = select(Customer).where(Customer.shop_id == shop_id)
     if query:
         pattern = f"%{query}%"
         stmt = stmt.where(or_(Customer.name.ilike(pattern), Customer.phone.ilike(pattern)))
@@ -344,11 +365,12 @@ async def customer_due(session: AsyncSession, user: User, args: dict[str, Any]) 
 
     results = []
     for c in customers:
-        due = await get_customer_due(session, c.id)
+        due = await get_customer_due(session, shop_id, c.id)
         if query == "" and due <= 0:
             continue
         last_pay = await session.scalar(
             select(func.max(Payment.created_at)).where(
+                Payment.shop_id == shop_id,
                 Payment.customer_id == c.id,
                 Payment.payment_type == PaymentType.customer_collection,
             )
@@ -371,7 +393,7 @@ async def customer_due(session: AsyncSession, user: User, args: dict[str, Any]) 
 async def search_policy(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
     _assert_tool_allowed(user, "search_policy")
     query = str(args.get("query") or "").strip()
-    result = await knowledge_search(session, query)
+    result = await knowledge_search(session, user.shop_id, query)
     return _dump(result)
 
 

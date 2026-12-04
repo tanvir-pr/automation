@@ -34,19 +34,19 @@ async def create_sale(
 @router.get("", response_model=list[SaleResponse])
 async def list_sales(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
     limit: int = Query(50, ge=1, le=200),
 ) -> list[SaleResponse]:
-    return await service.list_sales(session, limit=limit)
+    return await service.list_sales(session, user.shop_id, limit=limit)
 
 
 @router.get("/by-bill/{bill_no}", response_model=SaleResponse)
 async def get_sale_by_bill(
     bill_no: str,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> SaleResponse:
-    return await service.get_sale_by_bill(session, bill_no)
+    return await service.get_sale_by_bill(session, user.shop_id, bill_no)
 
 
 @router.post("/by-bill/{bill_no}/receipt", response_model=ReceiptResponse)
@@ -55,7 +55,7 @@ async def reprint_receipt(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> ReceiptResponse:
-    return await service.reprint_receipt(session, bill_no, user)
+    return await service.reprint_receipt(session, user.shop_id, bill_no, user)
 
 
 @returns_router.post("", response_model=ReturnResponse, status_code=status.HTTP_201_CREATED)
@@ -66,4 +66,4 @@ async def create_return(
         User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))
     ],
 ) -> ReturnResponse:
-    return await service.create_return(session, body, user)
+    return await service.create_return(session, user.shop_id, body, user)

@@ -9,11 +9,14 @@ import { ThemeSwitch } from "@/lib/theme";
 import { Alert } from "@/components/ui";
 
 export default function LoginPage() {
-  const { user, loading, login } = useAuth();
+  const { user, loading, login, signupShop } = useAuth();
   const { t } = useI18n();
   const router = useRouter();
-  const [email, setEmail] = useState("admin@dokan.example");
-  const [password, setPassword] = useState("Admin123!");
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [shopName, setShopName] = useState("");
+  const [ownerName, setOwnerName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,7 +29,16 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await login(email.trim(), password);
+      if (mode === "login") {
+        await login(email.trim(), password);
+      } else {
+        await signupShop({
+          shop_name: shopName.trim(),
+          owner_name: ownerName.trim() || shopName.trim(),
+          email: email.trim(),
+          password,
+        });
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("login.failed"));
     } finally {
@@ -48,8 +60,54 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={onSubmit} className="panel p-6">
-          <h1 className="text-lg font-semibold">{t("login.title")}</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("login.subtitle")}</p>
+          <div className="mb-4 flex gap-2 text-sm">
+            <button
+              type="button"
+              className={`rounded px-3 py-1 ${mode === "login" ? "bg-[var(--accent)] text-white" : "bg-[var(--panel)]"}`}
+              onClick={() => setMode("login")}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className={`rounded px-3 py-1 ${mode === "signup" ? "bg-[var(--accent)] text-white" : "bg-[var(--panel)]"}`}
+              onClick={() => setMode("signup")}
+            >
+              Create shop
+            </button>
+          </div>
+
+          <h1 className="text-lg font-semibold">
+            {mode === "login" ? t("login.title") : "Create your shop"}
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            {mode === "login"
+              ? t("login.subtitle")
+              : "Signup creates a shop and an owner admin account."}
+          </p>
+
+          {mode === "signup" ? (
+            <>
+              <label className="field-label mt-5">
+                Shop name
+                <input
+                  className="field mt-1.5"
+                  value={shopName}
+                  onChange={(e) => setShopName(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field-label mt-3">
+                Owner name
+                <input
+                  className="field mt-1.5"
+                  value={ownerName}
+                  onChange={(e) => setOwnerName(e.target.value)}
+                  required
+                />
+              </label>
+            </>
+          ) : null}
 
           <label className="field-label mt-5">
             {t("login.email")}
@@ -71,7 +129,8 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              autoComplete="current-password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              minLength={6}
             />
           </label>
 
@@ -82,10 +141,12 @@ export default function LoginPage() {
           ) : null}
 
           <button className="btn btn-primary mt-5 w-full" type="submit" disabled={busy}>
-            {busy ? t("login.submitting") : t("login.submit")}
+            {busy
+              ? t("login.submitting")
+              : mode === "login"
+                ? t("login.submit")
+                : "Create shop"}
           </button>
-
-          <p className="mt-3 text-xs text-[var(--muted)]">{t("login.hint")}</p>
         </form>
       </div>
     </main>

@@ -7,10 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import CommissionBasis
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class CommissionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class CommissionRule(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "commission_rules"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -35,7 +35,7 @@ class CommissionRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     entries = relationship("CommissionEntry", back_populates="rule")
 
 
-class CommissionEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class CommissionEntry(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "commission_entries"
 
     rule_id: Mapped[uuid.UUID] = mapped_column(

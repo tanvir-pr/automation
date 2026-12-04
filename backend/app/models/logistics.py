@@ -7,10 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import DeliveryStatus
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class Van(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Van(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "vans"
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -26,7 +26,7 @@ class Van(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deliveries = relationship("Delivery", back_populates="van")
 
 
-class Delivery(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Delivery(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "deliveries"
 
     van_id: Mapped[uuid.UUID] = mapped_column(

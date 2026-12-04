@@ -25,24 +25,26 @@ async def sales_summary(
     to_date: date = Query(...),
     staff_id: UUID | None = None,
 ) -> SalesSummaryResponse:
-    return await service.sales_summary(session, from_date, to_date, user_id=staff_id)
+    return await service.sales_summary(
+        session, user.shop_id, from_date, to_date, user_id=staff_id
+    )
 
 
 @router.get("/low-stock", response_model=list[LowStockItem])
 async def low_stock(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> list[LowStockItem]:
-    return await service.low_stock_report(session)
+    return await service.low_stock_report(session, user.shop_id)
 
 
 @router.get("/expiring", response_model=list[ExpiringItem])
 async def expiring(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
     within_days: int = Query(30, ge=1, le=365),
 ) -> list[ExpiringItem]:
-    return await service.expiring_report(session, within_days=within_days)
+    return await service.expiring_report(session, user.shop_id, within_days=within_days)
 
 
 @router.get("/reorder")

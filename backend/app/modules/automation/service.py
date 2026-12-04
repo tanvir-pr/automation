@@ -40,12 +40,16 @@ def _to_resp(row: AgentAction) -> AgentActionResponse:
     )
 
 
-async def get_settings(session: AsyncSession) -> AutomationSettings:
-    row = (
-        await session.scalars(select(AutomationSettings).order_by(AutomationSettings.created_at.desc()))
-    ).first()
+async def get_settings(session: AsyncSession, shop_id: UUID) -> AutomationSettings:
+    row = await session.scalar(
+        select(AutomationSettings)
+        .where(AutomationSettings.shop_id == shop_id)
+        .order_by(AutomationSettings.created_at.desc())
+        .limit(1)
+    )
     if row is None:
         row = AutomationSettings(
+            shop_id=shop_id,
             autopilot_enabled=False,
             auto_due_reminders=True,
             auto_daily_sms=True,
@@ -61,9 +65,9 @@ async def get_settings(session: AsyncSession) -> AutomationSettings:
 
 
 async def update_settings(
-    session: AsyncSession, data: AutomationSettingsUpdate
+    session: AsyncSession, shop_id: UUID, data: AutomationSettingsUpdate
 ) -> AutomationSettingsResponse:
-    row = await get_settings(session)
+    row = await get_settings(session, shop_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(row, field, value)
     await session.commit()
@@ -73,11 +77,17 @@ async def update_settings(
 
 async def list_actions(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     status: str | None = None,
     limit: int = 50,
 ) -> list[AgentActionResponse]:
-    stmt = select(AgentAction).order_by(AgentAction.created_at.desc()).limit(limit)
+    stmt = (
+        select(AgentAction)
+        .where(AgentAction.shop_id == shop_id)
+        .order_by(AgentAction.created_at.desc())
+        .limit(limit)
+    )
     if status:
         stmt = stmt.where(AgentAction.status == AgentActionStatus(status))
     rows = (await session.scalars(stmt)).all()
@@ -97,9 +107,12 @@ def _mode_for(kind: AgentActionKind, settings: AutomationSettings) -> AgentActio
     return AgentActionMode.auto if mapping.get(kind) else AgentActionMode.approval
 
 
-async def _pending_exists(session: AsyncSession, kind: AgentActionKind) -> bool:
+async def _pending_exists(
+    session: AsyncSession, shop_id: UUID, kind: AgentActionKind
+) -> bool:
     row = await session.scalar(
         select(AgentAction.id).where(
+            AgentAction.shop_id == shop_id,
             AgentAction.kind == kind,
             AgentAction.status == AgentActionStatus.pending,
         ).limit(1)
@@ -110,6 +123,7 @@ async def _pending_exists(session: AsyncSession, kind: AgentActionKind) -> bool:
 async def _create_action(
     session: AsyncSession,
     *,
+    shop_id: UUID,
     user: User,
     kind: AgentActionKind,
     mode: AgentActionMode,
@@ -118,6 +132,7 @@ async def _create_action(
     payload: dict,
 ) -> AgentAction:
     action = AgentAction(
+        shop_id=shop_id,
         kind=kind,
         mode=mode,
         status=AgentActionStatus.pending,
@@ -132,11 +147,11 @@ async def _create_action(
 
 
 async def execute_action(
-    session: AsyncSession, action: AgentAction, user: User
+    session: AsyncSession, shop_id: UUID, action: AgentAction, user: User
 ) -> AgentAction:
     try:
         if action.kind == AgentActionKind.due_reminders:
-            results = await customers_service.send_due_reminders(session)
+            results = await customers_service.send_due_reminders(session, shop_id)
             action.result = {
                 "sent": len(results),
                 "items": [r.model_dump(mode="json") for r in results[:20]],
@@ -172,9 +187,14 @@ async def execute_action(
 
 
 async def approve_action(
-    session: AsyncSession, action_id: UUID, user: User
+    session: AsyncSession, shop_id: UUID, action_id: UUID, user: User
 ) -> AgentActionResponse:
-    action = await session.get(AgentAction, action_id)
+    action = await session.scalar(
+        select(AgentAction).where(
+            AgentAction.id == action_id,
+            AgentAction.shop_id == shop_id,
+        )
+    )
     if action is None:
         raise NotFoundError("Action not found")
     if action.status != AgentActionStatus.pending:
@@ -183,14 +203,19 @@ async def approve_action(
     action.decided_by = user.id
     action.decided_at = datetime.now(timezone.utc)
     await session.commit()
-    action = await execute_action(session, action, user)
+    action = await execute_action(session, shop_id, action, user)
     return _to_resp(action)
 
 
 async def reject_action(
-    session: AsyncSession, action_id: UUID, user: User
+    session: AsyncSession, shop_id: UUID, action_id: UUID, user: User
 ) -> AgentActionResponse:
-    action = await session.get(AgentAction, action_id)
+    action = await session.scalar(
+        select(AgentAction).where(
+            AgentAction.id == action_id,
+            AgentAction.shop_id == shop_id,
+        )
+    )
     if action is None:
         raise NotFoundError("Action not found")
     if action.status != AgentActionStatus.pending:
@@ -204,13 +229,14 @@ async def reject_action(
 
 
 async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
-    settings = await get_settings(session)
+    shop_id = user.shop_id
+    settings = await get_settings(session, shop_id)
     created: list[AgentAction] = []
     auto_executed: list[AgentAction] = []
 
     # 1) Low stock
-    low = await reports_service.low_stock_report(session)
-    if low and not await _pending_exists(session, AgentActionKind.low_stock_alert):
+    low = await reports_service.low_stock_report(session, shop_id)
+    if low and not await _pending_exists(session, shop_id, AgentActionKind.low_stock_alert):
         items = [
             {
                 "product": r.product_name,
@@ -223,6 +249,7 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
         mode = _mode_for(AgentActionKind.low_stock_alert, settings)
         action = await _create_action(
             session,
+            shop_id=shop_id,
             user=user,
             kind=AgentActionKind.low_stock_alert,
             mode=mode,
@@ -233,8 +260,8 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
         created.append(action)
 
     # 2) Expiring
-    expiring = await reports_service.expiring_report(session, within_days=30)
-    if expiring and not await _pending_exists(session, AgentActionKind.expiring_alert):
+    expiring = await reports_service.expiring_report(session, shop_id, within_days=30)
+    if expiring and not await _pending_exists(session, shop_id, AgentActionKind.expiring_alert):
         items = [
             {
                 "product": r.product_name,
@@ -247,6 +274,7 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
         mode = _mode_for(AgentActionKind.expiring_alert, settings)
         action = await _create_action(
             session,
+            shop_id=shop_id,
             user=user,
             kind=AgentActionKind.expiring_alert,
             mode=mode,
@@ -257,7 +285,7 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
         created.append(action)
 
     # 3) Reorder draft (from low stock signal)
-    if low and not await _pending_exists(session, AgentActionKind.reorder_draft):
+    if low and not await _pending_exists(session, shop_id, AgentActionKind.reorder_draft):
         try:
             import json
 
@@ -281,6 +309,7 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
             mode = _mode_for(AgentActionKind.reorder_draft, settings)
             action = await _create_action(
                 session,
+                shop_id=shop_id,
                 user=user,
                 kind=AgentActionKind.reorder_draft,
                 mode=mode,
@@ -291,20 +320,23 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
             created.append(action)
 
     # 4) Due reminders
-    if not await _pending_exists(session, AgentActionKind.due_reminders):
+    if not await _pending_exists(session, shop_id, AgentActionKind.due_reminders):
         # Peek dues without sending
         from app.models.customer import Customer
 
-        customers = (await session.scalars(select(Customer))).all()
+        customers = (
+            await session.scalars(select(Customer).where(Customer.shop_id == shop_id))
+        ).all()
         due_count = 0
         for c in customers:
-            due = await customers_service.get_customer_due(session, c.id)
+            due = await customers_service.get_customer_due(session, shop_id, c.id)
             if due > 0 and c.phone:
                 due_count += 1
         if due_count:
             mode = _mode_for(AgentActionKind.due_reminders, settings)
             action = await _create_action(
                 session,
+                shop_id=shop_id,
                 user=user,
                 kind=AgentActionKind.due_reminders,
                 mode=mode,
@@ -315,12 +347,13 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
             created.append(action)
 
     # 5) Daily SMS (always offer once per pending)
-    if not await _pending_exists(session, AgentActionKind.daily_summary_sms):
+    if not await _pending_exists(session, shop_id, AgentActionKind.daily_summary_sms):
         today = date.today()
-        summary = await reports_service.sales_summary(session, today, today)
+        summary = await reports_service.sales_summary(session, shop_id, today, today)
         mode = _mode_for(AgentActionKind.daily_summary_sms, settings)
         action = await _create_action(
             session,
+            shop_id=shop_id,
             user=user,
             kind=AgentActionKind.daily_summary_sms,
             mode=mode,
@@ -348,7 +381,7 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
             action.decided_by = user.id
             action.decided_at = datetime.now(timezone.utc)
             await session.commit()
-            executed = await execute_action(session, action, user)
+            executed = await execute_action(session, shop_id, action, user)
             auto_executed.append(executed)
 
     msg = (

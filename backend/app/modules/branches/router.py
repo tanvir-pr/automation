@@ -35,9 +35,13 @@ class BranchResponse(BaseModel):
 @router.get("", response_model=list[BranchResponse])
 async def list_branches(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))],
 ) -> list[BranchResponse]:
-    rows = (await session.scalars(select(Branch).order_by(Branch.name))).all()
+    rows = (
+        await session.scalars(
+            select(Branch).where(Branch.shop_id == user.shop_id).order_by(Branch.name)
+        )
+    ).all()
     return [
         BranchResponse(
             id=str(b.id),
@@ -55,9 +59,10 @@ async def list_branches(
 async def create_branch(
     body: BranchCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin))],
 ) -> BranchResponse:
     branch = Branch(
+        shop_id=user.shop_id,
         name=body.name.strip(),
         code=body.code,
         address=body.address,

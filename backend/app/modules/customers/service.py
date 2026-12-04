@@ -43,9 +43,12 @@ def points_earned_for_amount(amount: Decimal) -> int:
     return int((amount * LOYALTY_POINTS_PER_1000) / Decimal("1000"))
 
 
-async def get_customer_due(session: AsyncSession, customer_id: UUID) -> Decimal:
+async def get_customer_due(
+    session: AsyncSession, shop_id: UUID, customer_id: UUID
+) -> Decimal:
     credited = await session.scalar(
         select(func.coalesce(func.sum(Payment.amount), 0)).where(
+            Payment.shop_id == shop_id,
             Payment.customer_id == customer_id,
             Payment.payment_type == PaymentType.sale,
             Payment.method == PaymentMethod.credit,
@@ -53,6 +56,7 @@ async def get_customer_due(session: AsyncSession, customer_id: UUID) -> Decimal:
     )
     collected = await session.scalar(
         select(func.coalesce(func.sum(Payment.amount), 0)).where(
+            Payment.shop_id == shop_id,
             Payment.customer_id == customer_id,
             Payment.payment_type == PaymentType.customer_collection,
         )
@@ -60,14 +64,19 @@ async def get_customer_due(session: AsyncSession, customer_id: UUID) -> Decimal:
     return Decimal(credited or 0) - Decimal(collected or 0)
 
 
-async def _to_response(session: AsyncSession, customer: Customer) -> CustomerResponse:
-    due = await get_customer_due(session, customer.id)
+async def _to_response(
+    session: AsyncSession, shop_id: UUID, customer: Customer
+) -> CustomerResponse:
+    due = await get_customer_due(session, shop_id, customer.id)
     base = CustomerResponse.model_validate(customer)
     return base.model_copy(update={"current_due": due})
 
 
-async def create_customer(session: AsyncSession, data: CustomerCreate) -> CustomerResponse:
+async def create_customer(
+    session: AsyncSession, shop_id: UUID, data: CustomerCreate
+) -> CustomerResponse:
     customer = Customer(
+        shop_id=shop_id,
         name=data.name.strip(),
         phone=normalize_phone(data.phone) or data.phone.strip(),
         email=normalize_email(data.email) or data.email.strip().lower(),
@@ -83,28 +92,33 @@ async def create_customer(session: AsyncSession, data: CustomerCreate) -> Custom
         await session.rollback()
         raise ConflictError("Phone or email already registered") from exc
     await session.refresh(customer)
-    return await _to_response(session, customer)
+    return await _to_response(session, shop_id, customer)
 
 
 async def list_customers(
-    session: AsyncSession, area: str | None = None
+    session: AsyncSession, shop_id: UUID, area: str | None = None
 ) -> list[CustomerResponse]:
-    stmt = select(Customer).order_by(Customer.name)
+    stmt = select(Customer).where(Customer.shop_id == shop_id).order_by(Customer.name)
     if area:
         stmt = stmt.where(Customer.area == area)
     rows = (await session.scalars(stmt)).all()
-    return [await _to_response(session, c) for c in rows]
+    return [await _to_response(session, shop_id, c) for c in rows]
 
 
-async def get_customer(session: AsyncSession, customer_id: UUID) -> CustomerResponse:
-    customer = await session.get(Customer, customer_id)
+async def get_customer(
+    session: AsyncSession, shop_id: UUID, customer_id: UUID
+) -> CustomerResponse:
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
     if customer is None:
         raise NotFoundError("Customer not found")
-    return await _to_response(session, customer)
+    return await _to_response(session, shop_id, customer)
 
 
 async def _find_by_contacts(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     phone: str | None,
     email: str | None,
@@ -115,12 +129,16 @@ async def _find_by_contacts(
         return None
 
     by_phone = (
-        await session.scalar(select(Customer).where(Customer.phone == phone))
+        await session.scalar(
+            select(Customer).where(Customer.shop_id == shop_id, Customer.phone == phone)
+        )
         if phone
         else None
     )
     by_email = (
-        await session.scalar(select(Customer).where(Customer.email == email))
+        await session.scalar(
+            select(Customer).where(Customer.shop_id == shop_id, Customer.email == email)
+        )
         if email
         else None
     )
@@ -134,6 +152,7 @@ async def _find_by_contacts(
 
 async def _attach_contacts(
     session: AsyncSession,
+    shop_id: UUID,
     customer: Customer,
     *,
     phone: str | None,
@@ -143,14 +162,22 @@ async def _attach_contacts(
     email = normalize_email(email)
     if phone and customer.phone != phone:
         taken = await session.scalar(
-            select(Customer.id).where(Customer.phone == phone, Customer.id != customer.id)
+            select(Customer.id).where(
+                Customer.shop_id == shop_id,
+                Customer.phone == phone,
+                Customer.id != customer.id,
+            )
         )
         if taken:
             raise ConflictError("That phone belongs to another customer")
         customer.phone = phone
     if email and customer.email != email:
         taken = await session.scalar(
-            select(Customer.id).where(Customer.email == email, Customer.id != customer.id)
+            select(Customer.id).where(
+                Customer.shop_id == shop_id,
+                Customer.email == email,
+                Customer.id != customer.id,
+            )
         )
         if taken:
             raise ConflictError("That email belongs to another customer")
@@ -159,22 +186,24 @@ async def _attach_contacts(
 
 async def lookup_customer(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     phone: str | None = None,
     email: str | None = None,
 ) -> CustomerResponse | None:
     """Find by phone or email. Merges the other contact onto the same row when free."""
-    customer = await _find_by_contacts(session, phone=phone, email=email)
+    customer = await _find_by_contacts(session, shop_id, phone=phone, email=email)
     if customer is None:
         return None
-    await _attach_contacts(session, customer, phone=phone, email=email)
+    await _attach_contacts(session, shop_id, customer, phone=phone, email=email)
     await session.commit()
     await session.refresh(customer)
-    return await _to_response(session, customer)
+    return await _to_response(session, shop_id, customer)
 
 
 async def resolve_customer_for_sale(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     customer_id: UUID | None,
     phone: str | None,
@@ -189,19 +218,21 @@ async def resolve_customer_for_sale(
     email = normalize_email(email)
 
     if customer_id is not None:
-        customer = await session.get(Customer, customer_id)
+        customer = await session.scalar(
+            select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+        )
         if customer is None:
             raise NotFoundError("Customer not found")
-        await _attach_contacts(session, customer, phone=phone, email=email)
+        await _attach_contacts(session, shop_id, customer, phone=phone, email=email)
         await session.flush()
         return customer
 
     if not phone and not email:
         return None
 
-    customer = await _find_by_contacts(session, phone=phone, email=email)
+    customer = await _find_by_contacts(session, shop_id, phone=phone, email=email)
     if customer is not None:
-        await _attach_contacts(session, customer, phone=phone, email=email)
+        await _attach_contacts(session, shop_id, customer, phone=phone, email=email)
         await session.flush()
         return customer
 
@@ -211,6 +242,7 @@ async def resolve_customer_for_sale(
 
     display = (name or "").strip() or f"Customer {phone}"
     customer = Customer(
+        shop_id=shop_id,
         name=display,
         phone=phone,
         email=email,
@@ -227,9 +259,11 @@ async def resolve_customer_for_sale(
 
 
 async def update_customer(
-    session: AsyncSession, customer_id: UUID, data: CustomerUpdate
+    session: AsyncSession, shop_id: UUID, customer_id: UUID, data: CustomerUpdate
 ) -> CustomerResponse:
-    customer = await session.get(Customer, customer_id)
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
     if customer is None:
         raise NotFoundError("Customer not found")
     payload = data.model_dump(exclude_unset=True)
@@ -241,19 +275,21 @@ async def update_customer(
         await session.rollback()
         raise ConflictError("Phone or email already registered") from exc
     await session.refresh(customer)
-    return await _to_response(session, customer)
+    return await _to_response(session, shop_id, customer)
 
 
 async def customer_history(
-    session: AsyncSession, customer_id: UUID
+    session: AsyncSession, shop_id: UUID, customer_id: UUID
 ) -> list[CustomerHistoryItem]:
-    customer = await session.get(Customer, customer_id)
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
     if customer is None:
         raise NotFoundError("Customer not found")
     sales = (
         await session.scalars(
             select(Sale)
-            .where(Sale.customer_id == customer_id)
+            .where(Sale.shop_id == shop_id, Sale.customer_id == customer_id)
             .order_by(Sale.created_at.desc())
         )
     ).all()
@@ -269,12 +305,14 @@ async def customer_history(
 
 
 async def collect_due(
-    session: AsyncSession, customer_id: UUID, data: CollectionCreate, user: User
+    session: AsyncSession, shop_id: UUID, customer_id: UUID, data: CollectionCreate, user: User
 ) -> CustomerResponse:
-    customer = await session.get(Customer, customer_id)
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
     if customer is None:
         raise NotFoundError("Customer not found")
-    due = await get_customer_due(session, customer_id)
+    due = await get_customer_due(session, shop_id, customer_id)
     if data.amount > due:
         raise BusinessRuleError(f"Collection exceeds due ({due})")
     try:
@@ -286,6 +324,7 @@ async def collect_due(
 
     session.add(
         Payment(
+            shop_id=shop_id,
             payment_type=PaymentType.customer_collection,
             customer_id=customer_id,
             method=method,
@@ -296,7 +335,7 @@ async def collect_due(
         )
     )
     await session.commit()
-    return await _to_response(session, customer)
+    return await _to_response(session, shop_id, customer)
 
 
 async def apply_loyalty(
@@ -328,11 +367,15 @@ async def apply_loyalty(
     return redeem, earned, discount
 
 
-async def send_due_reminders(session: AsyncSession) -> list[DueReminderResponse]:
-    customers = (await session.scalars(select(Customer))).all()
+async def send_due_reminders(
+    session: AsyncSession, shop_id: UUID
+) -> list[DueReminderResponse]:
+    customers = (
+        await session.scalars(select(Customer).where(Customer.shop_id == shop_id))
+    ).all()
     results: list[DueReminderResponse] = []
     for customer in customers:
-        due = await get_customer_due(session, customer.id)
+        due = await get_customer_due(session, shop_id, customer.id)
         if due <= 0:
             continue
         body = (
@@ -343,6 +386,7 @@ async def send_due_reminders(session: AsyncSession) -> list[DueReminderResponse]
 
         log = await send_sms(
             session,
+            shop_id,
             purpose=SmsPurpose.due_reminder,
             to_phone=customer.phone,
             body=body,

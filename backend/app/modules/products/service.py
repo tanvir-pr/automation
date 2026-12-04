@@ -35,12 +35,13 @@ async def _product_response(session: AsyncSession, product: Product) -> ProductR
 DEFAULT_CATEGORY = "General"
 
 
-async def ensure_product_categories(session: AsyncSession) -> int:
+async def ensure_product_categories(session: AsyncSession, shop_id: UUID) -> int:
     """Backfill missing categories so every product is browsable in quick-sell."""
     rows = (
         await session.scalars(
             select(Product).where(
-                or_(Product.category.is_(None), Product.category == "", Product.category == " ")
+                Product.shop_id == shop_id,
+                or_(Product.category.is_(None), Product.category == "", Product.category == " "),
             )
         )
     ).all()
@@ -51,12 +52,16 @@ async def ensure_product_categories(session: AsyncSession) -> int:
     return len(rows)
 
 
-async def list_categories(session: AsyncSession) -> list[str]:
-    await ensure_product_categories(session)
+async def list_categories(session: AsyncSession, shop_id: UUID) -> list[str]:
+    await ensure_product_categories(session, shop_id)
     rows = (
         await session.scalars(
             select(Product.category)
-            .where(Product.is_active.is_(True), Product.category.is_not(None))
+            .where(
+                Product.shop_id == shop_id,
+                Product.is_active.is_(True),
+                Product.category.is_not(None),
+            )
             .distinct()
             .order_by(Product.category)
         )
@@ -64,9 +69,12 @@ async def list_categories(session: AsyncSession) -> list[str]:
     return [c for c in rows if c]
 
 
-async def create_product(session: AsyncSession, data: ProductCreate) -> ProductResponse:
+async def create_product(
+    session: AsyncSession, shop_id: UUID, data: ProductCreate
+) -> ProductResponse:
     category = (data.category or DEFAULT_CATEGORY).strip() or DEFAULT_CATEGORY
     product = Product(
+        shop_id=shop_id,
         name=data.name.strip(),
         category=category,
         unit=data.unit,
@@ -77,6 +85,7 @@ async def create_product(session: AsyncSession, data: ProductCreate) -> ProductR
     for v in data.variants:
         product.variants.append(
             ProductVariant(
+                shop_id=shop_id,
                 name=v.name.strip(),
                 barcode=v.barcode.strip() if v.barcode else None,
                 retail_price=v.retail_price,
@@ -97,6 +106,7 @@ async def create_product(session: AsyncSession, data: ProductCreate) -> ProductR
 
 async def list_products(
     session: AsyncSession,
+    shop_id: UUID,
     *,
     q: str | None,
     category: str | None,
@@ -104,7 +114,7 @@ async def list_products(
     page: int,
     page_size: int,
 ) -> ProductListResponse:
-    stmt = select(Product).options(selectinload(Product.variants))
+    stmt = select(Product).where(Product.shop_id == shop_id).options(selectinload(Product.variants))
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -145,10 +155,10 @@ async def list_products(
     return ProductListResponse(items=items, total=total, page=page, page_size=page_size)
 
 
-async def get_product(session: AsyncSession, product_id: UUID) -> ProductResponse:
+async def get_product(session: AsyncSession, shop_id: UUID, product_id: UUID) -> ProductResponse:
     product = await session.scalar(
         select(Product)
-        .where(Product.id == product_id)
+        .where(Product.id == product_id, Product.shop_id == shop_id)
         .options(selectinload(Product.variants))
     )
     if product is None:
@@ -157,11 +167,11 @@ async def get_product(session: AsyncSession, product_id: UUID) -> ProductRespons
 
 
 async def update_product(
-    session: AsyncSession, product_id: UUID, data: ProductUpdate
+    session: AsyncSession, shop_id: UUID, product_id: UUID, data: ProductUpdate
 ) -> ProductResponse:
     product = await session.scalar(
         select(Product)
-        .where(Product.id == product_id)
+        .where(Product.id == product_id, Product.shop_id == shop_id)
         .options(selectinload(Product.variants))
     )
     if product is None:
@@ -174,10 +184,12 @@ async def update_product(
     return await _product_response(session, product)
 
 
-async def deactivate_product(session: AsyncSession, product_id: UUID) -> ProductResponse:
+async def deactivate_product(
+    session: AsyncSession, shop_id: UUID, product_id: UUID
+) -> ProductResponse:
     product = await session.scalar(
         select(Product)
-        .where(Product.id == product_id)
+        .where(Product.id == product_id, Product.shop_id == shop_id)
         .options(selectinload(Product.variants))
     )
     if product is None:
@@ -191,13 +203,16 @@ async def deactivate_product(session: AsyncSession, product_id: UUID) -> Product
 
 
 async def add_variant(
-    session: AsyncSession, product_id: UUID, data: VariantCreate
+    session: AsyncSession, shop_id: UUID, product_id: UUID, data: VariantCreate
 ) -> VariantResponse:
-    product = await session.get(Product, product_id)
+    product = await session.scalar(
+        select(Product).where(Product.id == product_id, Product.shop_id == shop_id)
+    )
     if product is None:
         raise NotFoundError("Product not found")
 
     variant = ProductVariant(
+        shop_id=shop_id,
         product_id=product_id,
         name=data.name.strip(),
         barcode=data.barcode.strip() if data.barcode else None,
@@ -217,9 +232,14 @@ async def add_variant(
 
 
 async def update_variant(
-    session: AsyncSession, variant_id: UUID, data: VariantUpdate
+    session: AsyncSession, shop_id: UUID, variant_id: UUID, data: VariantUpdate
 ) -> VariantResponse:
-    variant = await session.get(ProductVariant, variant_id)
+    variant = await session.scalar(
+        select(ProductVariant).where(
+            ProductVariant.id == variant_id,
+            ProductVariant.shop_id == shop_id,
+        )
+    )
     if variant is None:
         raise NotFoundError("Variant not found")
 
@@ -238,9 +258,17 @@ async def update_variant(
 
 
 async def get_variant_stock_map(
-    session: AsyncSession, variant_ids: list[UUID]
+    session: AsyncSession, shop_id: UUID, variant_ids: list[UUID]
 ) -> dict[UUID, Decimal]:
     result: dict[UUID, Decimal] = {}
     for vid in variant_ids:
+        in_shop = await session.scalar(
+            select(ProductVariant.id).where(
+                ProductVariant.id == vid,
+                ProductVariant.shop_id == shop_id,
+            )
+        )
+        if in_shop is None:
+            continue
         result[vid] = await get_variant_stock(session, vid)
     return result

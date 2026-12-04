@@ -11,10 +11,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.models.enums import AgentActionKind, AgentActionMode, AgentActionStatus
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class AgentAction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class AgentAction(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "agent_actions"
 
     kind: Mapped[AgentActionKind] = mapped_column(
@@ -62,7 +62,7 @@ class AgentAction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class AutomationSettings(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class AutomationSettings(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     """Singleton-ish shop automation flags (use the latest row)."""
 
     __tablename__ = "automation_settings"

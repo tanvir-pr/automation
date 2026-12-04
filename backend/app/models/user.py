@@ -1,3 +1,4 @@
+
 import uuid
 
 from sqlalchemy import Boolean, Enum, ForeignKey, String
@@ -6,10 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import UserRole
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.mixins import ShopScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class User(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -27,4 +28,5 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     branch = relationship("Branch")
+    shop = relationship("Shop", back_populates="users")
     commission_rules = relationship("CommissionRule", back_populates="user")
