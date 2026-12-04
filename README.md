@@ -39,7 +39,7 @@ Also live:
 
 ```bash
 git clone https://github.com/tanvir-pr/automation.git
-cd auto
+cd automation
 ```
 
 ### 2. Backend `.env`
