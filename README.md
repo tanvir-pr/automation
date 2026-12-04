@@ -18,7 +18,7 @@ POS + AI agent for stationery / general stores (Phitron final project).
 
 | Item | URL |
 | --- | --- |
-| Git repo | https://github.com/tanvir-pr/auto |
+| Git repo | https://github.com/tanvir-pr/automation |
 | Live Swagger | https://dokan-auto-api.vercel.app/docs |
 
 Also live:
@@ -38,7 +38,7 @@ Also live:
 ### 1. Clone
 
 ```bash
-git clone https://github.com/tanvir-pr/auto.git
+git clone https://github.com/tanvir-pr/automation.git
 cd auto
 ```
 
@@ -117,7 +117,7 @@ Swagger: http://localhost:8000/docs
 ## Example API requests
 
 Base URL local: `http://127.0.0.1:8000`  
-Base URL live: `https://dokan-assistant-api.vercel.app`
+Base URL live: `https://dokan-auto-api.vercel.app`
 
 ### Login
 
