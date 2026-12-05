@@ -45,3 +45,7 @@ frontend/frontend-dev.log
 
 # Local uploads
 uploads/
+
+# local deploy secrets
+**/_cron_secret.local
+

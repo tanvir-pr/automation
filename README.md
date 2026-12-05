@@ -35,11 +35,13 @@ Also live:
 
 ## Billing (hybrid: plan + usage, pay month-end)
 
-Shop portal: **/billing** and **/settings**.
+Shop portal: **/billing** and **/settings**. Public: **/pricing**, **/tos**, **/privacy**.
 
 - SMS and AI chat usage are metered per shop.
 - Overview shows included quota vs overage + estimated month total.
-- `POST /api/v1/billing/invoices/generate` → open invoice; checkout + sandbox confirm to pay.
+- Checkout uses **SSLCommerz** when `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWORD` are set; otherwise portal sandbox confirm.
+- IPN: `POST /api/v1/billing/sslcommerz/ipn`
+- Month-end cron: `GET /api/v1/billing/cron/run-cycle` (Vercel cron + `CRON_SECRET` Bearer) → invoices + `past_due` soft-lock (AI/SMS blocked).
 - Plans: `basic` / `pro` / `business` (seeded).
 
 ## Platform admin (our main ops portal)
@@ -47,6 +49,14 @@ Shop portal: **/billing** and **/settings**.
 UI: **/platform** (stats) and **/platform/shops** (grant free, plan, suspend, invoices).
 
 Set `PLATFORM_ADMIN_EMAILS=you@example.com` (comma-separated). Only those logins can call `/api/v1/platform/*`.
+
+## Security & ops
+
+- Production: `/docs` disabled; rate limits on login/signup/chat; `/health` pings DB.
+- Set `REQUIRE_STRONG_JWT=true` with a long `JWT_SECRET_KEY`.
+- Email: `EMAIL_PROVIDER=resend|smtp|mock`. SMS: `SMS_PROVIDER=mock|http` (daily SMS requires opt-in).
+- Sentry: `SENTRY_DSN` (API), `NEXT_PUBLIC_SENTRY_DSN` (web).
+- **Neon backup:** Neon console → project → Branches/Backups (PITR on paid plans). Restore drill: create a branch from a point-in-time, point a staging `DATABASE_URL` at it, run `alembic current` + login smoke test, then delete the branch.
 
 ## Setup
 

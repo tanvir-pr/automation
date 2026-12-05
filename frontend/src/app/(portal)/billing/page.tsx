@@ -54,8 +54,13 @@ export default function BillingPage() {
     setError("");
     try {
       const checkout = await api.billingCheckout(invoiceId);
+      if (checkout.checkout_url.startsWith("http")) {
+        window.location.href = checkout.checkout_url;
+        return;
+      }
+      // Local sandbox confirm when SSLCommerz credentials are missing
       const paid = await api.billingSandboxConfirm(checkout.payment_order_id);
-      setMsg(`Paid ${money(paid.total_bdt)} via sandbox (${checkout.gateway})`);
+      setMsg(`Paid ${money(paid.total_bdt)} (${checkout.message})`);
       await load();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Payment failed");

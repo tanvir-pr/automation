@@ -15,14 +15,11 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
-    # Comma-separated browser origins allowed for CORS (Vercel URL etc.)
     CORS_ORIGINS: str = (
         "http://localhost:3000,http://127.0.0.1:3000,"
         "http://localhost:3001,http://127.0.0.1:3001"
     )
 
-    # Database (async for app; sync URL derived for Alembic)
-    # Neon: paste the connection string; postgresql:// is rewritten to +asyncpg with SSL.
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/dokan_assistant"
 
     def model_post_init(self, __context: object) -> None:
@@ -31,7 +28,6 @@ class Settings(BaseSettings):
             url = "postgresql://" + url[len("postgres://") :]
         if url.startswith("postgresql://") and "+asyncpg" not in url and "+psycopg" not in url:
             url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        # Neon: asyncpg wants ssl=require; keep sslmode=require as-is for sync rewrite
         if "neon.tech" in url:
             if "sslmode=" in url and "ssl=" not in url:
                 url = url.replace("sslmode=require", "ssl=require")
@@ -44,38 +40,57 @@ class Settings(BaseSettings):
         url = self.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1).replace(
             "postgres+asyncpg://", "postgresql+psycopg://", 1
         )
-        # psycopg3 uses sslmode=, not ssl=
         return url.replace("ssl=require", "sslmode=require")
 
-    # Auth (wired in step 3)
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     DEFAULT_TRIAL_DAYS: int = 14
     REQUIRE_STRONG_JWT: bool = False
-    # Comma-separated emails that can access /platform admin APIs
     PLATFORM_ADMIN_EMAILS: str = ""
-    # Metered rates (BDT) used when plan overage rates are unset
     DEFAULT_SMS_RATE_BDT: float = 0.50
     DEFAULT_LLM_RATE_BDT: float = 0.20
     BILLING_DUE_DAYS: int = 5
     SSLCOMMERZ_IS_SANDBOX: bool = True
+    SSLCOMMERZ_STORE_ID: str = ""
+    SSLCOMMERZ_STORE_PASSWORD: str = ""
 
-    # LLM / embedding (wired in steps 8–9)
+    # Public URLs for payment callbacks / invite links
+    API_PUBLIC_URL: str = "http://127.0.0.1:8000"
+    FRONTEND_URL: str = "http://localhost:3000"
+    SUPPORT_WHATSAPP: str = "https://wa.me/8801700000000"
+    CRON_SECRET: str = "change-me-cron"
+
+    # Email — resend | smtp | mock
+    EMAIL_PROVIDER: str = "mock"
+    EMAIL_API_KEY: str = ""
+    EMAIL_FROM: str = "Dokan Assistant <noreply@example.com>"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+
+    # SMS — mock | http (generic BD gateway)
+    SMS_PROVIDER: str = "mock"
+    SMS_API_URL: str = ""
+    SMS_API_KEY: str = ""
+    SMS_SENDER_ID: str = "DOKAN"
+
+    SENTRY_DSN: str = ""
+
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = ""
     LLM_MODEL: str = ""
-    # gemini | mock — empty key falls back to mock
     EMBEDDING_PROVIDER: str = "gemini"
-    EMBEDDING_API_KEY: str = ""  # defaults to LLM_API_KEY
+    EMBEDDING_API_KEY: str = ""
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
-    # Max cosine distance to accept a RAG hit (lower = closer). Mock embeddings are noisier.
-    # Cosine distance threshold (0=identical). Mock vectors need a looser cutoff.
     RAG_MAX_DISTANCE: float = 0.72
-
-    # MCP (wired in step 10)
     MCP_API_KEY: str = "change-me-mcp-key"
+
+    def jwt_is_weak(self) -> bool:
+        weak = {"", "change-me-in-production", "change-me", "secret", "jwt-secret"}
+        return self.JWT_SECRET_KEY.strip().lower() in weak or len(self.JWT_SECRET_KEY) < 24
 
 
 @lru_cache

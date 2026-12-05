@@ -147,6 +147,24 @@ export default function LoginPage() {
                 ? t("login.submit")
                 : "Create shop"}
           </button>
+
+          <p className="mt-4 text-center text-xs text-[var(--muted)]">
+            <a href="/pricing" className="underline">
+              Pricing
+            </a>
+            {" · "}
+            <a href="/tos" className="underline">
+              Terms
+            </a>
+            {" · "}
+            <a href="/privacy" className="underline">
+              Privacy
+            </a>
+            {" · "}
+            <a href="https://wa.me/8801700000000" className="underline">
+              Support
+            </a>
+          </p>
         </form>
       </div>
     </main>

@@ -1,15 +1,19 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.errors import ForbiddenError
 from app.db.session import get_db
+from app.integrations.payments.sslcommerz import validate_payment
 from app.models.enums import UserRole
 from app.models.shop import Shop
 from app.models.user import User
 from app.modules.auth.deps import get_current_user, require_roles
 from app.modules.billing import service
+from app.modules.billing.cron import run_billing_cycle
 from app.modules.billing.schemas import (
     BillingOverview,
     CheckoutRequest,
@@ -97,3 +101,38 @@ async def change_plan(
 ) -> BillingOverview:
     shop = await _shop(session, user)
     return await service.change_plan(session, shop, plan_code)
+
+
+@router.post("/sslcommerz/ipn")
+async def sslcommerz_ipn(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    form = await request.form()
+    data: dict[str, Any] = {k: str(v) for k, v in form.items()}
+    status = (data.get("status") or "").upper()
+    tran_id = data.get("tran_id")
+    val_id = data.get("val_id")
+    if status not in {"VALID", "VALIDATED"} or not tran_id:
+        return {"status": "ignored"}
+    if val_id:
+        checked = await validate_payment(val_id=val_id)
+        if (checked.get("status") or "").upper() not in {"VALID", "VALIDATED"}:
+            return {"status": "invalid"}
+    await service.mark_order_paid(session, tran_id=tran_id, raw=data)
+    return {"status": "ok"}
+
+
+@router.api_route("/cron/run-cycle", methods=["GET", "POST"])
+async def cron_run_cycle(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    x_cron_secret: Annotated[str | None, Header()] = None,
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
+) -> dict:
+    auth = request.headers.get("authorization") or ""
+    bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    secret = x_cron_secret or bearer
+    if not secret or secret != settings.CRON_SECRET:
+        raise ForbiddenError("Invalid cron secret")
+    return await run_billing_cycle(session, month=month)

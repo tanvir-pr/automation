@@ -136,6 +136,25 @@ async def invite_staff(
         name=data.name.strip() if data.name else None,
     )
     session.add(invite)
+    await session.flush()
+    invite_url = f"{settings.FRONTEND_URL.rstrip('/')}/accept-invite?token={invite.token}"
+    try:
+        from app.integrations.notify.email import send_email
+
+        await send_email(
+            session,
+            actor.shop_id,
+            to_email=email,
+            subject="You're invited to Dokan Assistant",
+            body=(
+                f"You were invited as {invite.role}.\n\n"
+                f"Accept invite: {invite_url}\n\n"
+                f"This link expires at {invite.expires_at.isoformat()}."
+            ),
+            meta={"kind": "staff_invite", "token": invite.token},
+        )
+    except Exception:  # noqa: BLE001
+        pass
     await session.commit()
     await session.refresh(invite)
     return InviteResponse(

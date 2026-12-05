@@ -236,6 +236,8 @@ async def generate_month_invoice(
 async def create_checkout(
     session: AsyncSession, shop: Shop, invoice_id: UUID, gateway: str = "sslcommerz"
 ) -> CheckoutResponse:
+    from app.integrations.payments.sslcommerz import init_payment, make_tran_id
+
     inv = await session.scalar(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.shop_id == shop.id)
     )
@@ -252,25 +254,108 @@ async def create_checkout(
         invoice_id=inv.id,
         amount_bdt=inv.total_bdt,
         gateway=gateway,
-        gateway_ref=f"SIM-{uuid4().hex[:12].upper()}",
+        gateway_ref=None,
         status=PaymentOrderStatus.pending,
     )
     session.add(order)
     if inv.status == InvoiceStatus.draft:
         inv.status = InvoiceStatus.open
+    await session.flush()
+
+    tran_id = make_tran_id(order.id)
+    order.gateway_ref = tran_id
+    api = settings.API_PUBLIC_URL.rstrip("/")
+    fe = settings.FRONTEND_URL.rstrip("/")
+    ssl = await init_payment(
+        amount_bdt=float(inv.total_bdt),
+        tran_id=tran_id,
+        success_url=f"{fe}/billing?paid=1",
+        fail_url=f"{fe}/billing?paid=0",
+        cancel_url=f"{fe}/billing?paid=0",
+        ipn_url=f"{api}/api/v1/billing/sslcommerz/ipn",
+        cus_name=shop.name,
+        cus_email=shop.billing_email or "billing@example.com",
+        cus_phone=shop.phone or "01700000000",
+        product_name=f"Dokan invoice {inv.billing_month}",
+    )
     await session.commit()
     await session.refresh(order)
 
-    # Sandbox stub — real SSLCommerz session API later
-    checkout_url = f"/billing/pay-sandbox?order_id={order.id}"
+    gateway_url = ssl.get("GatewayPageURL") or ssl.get("redirectGatewayURL")
+    if gateway_url:
+        return CheckoutResponse(
+            payment_order_id=order.id,
+            gateway=gateway,
+            amount_bdt=order.amount_bdt,
+            status=order.status.value,
+            checkout_url=str(gateway_url),
+            message="Redirect to SSLCommerz to complete payment.",
+        )
+
+    # No credentials / API failure → local sandbox confirm path
     return CheckoutResponse(
         payment_order_id=order.id,
         gateway=gateway,
         amount_bdt=order.amount_bdt,
         status=order.status.value,
-        checkout_url=checkout_url,
-        message="Sandbox checkout ready. Confirm payment to mark invoice paid.",
+        checkout_url=f"{fe}/billing?sandbox_order={order.id}",
+        message=ssl.get("failedreason")
+        or "SSLCommerz not configured — use sandbox confirm in the portal.",
     )
+
+
+async def mark_order_paid(
+    session: AsyncSession,
+    *,
+    tran_id: str | None = None,
+    payment_order_id: UUID | None = None,
+    raw: dict | None = None,
+) -> InvoiceResponse:
+    stmt = select(PaymentOrder)
+    if payment_order_id:
+        stmt = stmt.where(PaymentOrder.id == payment_order_id)
+    elif tran_id:
+        stmt = stmt.where(PaymentOrder.gateway_ref == tran_id)
+    else:
+        raise BusinessRuleError("Missing payment reference")
+    order = await session.scalar(stmt)
+    if order is None:
+        raise NotFoundError("Payment order not found")
+    if order.status == PaymentOrderStatus.paid and order.invoice_id:
+        return await get_invoice(session, order.shop_id, order.invoice_id)
+
+    order.status = PaymentOrderStatus.paid
+    order.raw_callback = raw or {"marked": True}
+    inv = await session.get(Invoice, order.invoice_id) if order.invoice_id else None
+    if inv:
+        inv.status = InvoiceStatus.paid
+        inv.paid_at = datetime.now(UTC)
+        shop_row = await session.get(Shop, order.shop_id)
+        if shop_row and shop_row.status in (ShopStatus.past_due, ShopStatus.trial):
+            shop_row.status = ShopStatus.active
+        # Receipt email (best-effort)
+        if shop_row and shop_row.billing_email:
+            try:
+                from app.integrations.notify.email import send_email
+
+                await send_email(
+                    session,
+                    shop_row.id,
+                    to_email=shop_row.billing_email,
+                    subject=f"Payment received — {inv.billing_month}",
+                    body=(
+                        f"We received ৳{inv.total_bdt} for invoice {inv.billing_month}.\n"
+                        f"Shop: {shop_row.name}\nThank you."
+                    ),
+                    meta={"kind": "payment_receipt", "invoice_id": str(inv.id)},
+                )
+            except Exception:  # noqa: BLE001
+                pass
+    await session.commit()
+    if inv is None:
+        raise BusinessRuleError("No invoice on payment order")
+    await session.refresh(inv, attribute_names=["lines"])
+    return InvoiceResponse.model_validate(inv)
 
 
 async def confirm_sandbox_payment(
@@ -283,27 +368,11 @@ async def confirm_sandbox_payment(
     )
     if order is None:
         raise NotFoundError("Payment order not found")
-    if order.status == PaymentOrderStatus.paid:
-        if order.invoice_id:
-            return await get_invoice(session, shop.id, order.invoice_id)
-        raise BusinessRuleError("Already paid")
-
-    order.status = PaymentOrderStatus.paid
-    order.raw_callback = {"mode": "sandbox", "at": datetime.now(UTC).isoformat()}
-    inv = None
-    if order.invoice_id:
-        inv = await session.get(Invoice, order.invoice_id)
-        if inv:
-            inv.status = InvoiceStatus.paid
-            inv.paid_at = datetime.now(UTC)
-            shop_row = await session.get(Shop, shop.id)
-            if shop_row and shop_row.status in (ShopStatus.past_due, ShopStatus.trial):
-                shop_row.status = ShopStatus.active
-    await session.commit()
-    if inv is None:
-        raise BusinessRuleError("No invoice on payment order")
-    await session.refresh(inv, attribute_names=["lines"])
-    return InvoiceResponse.model_validate(inv)
+    return await mark_order_paid(
+        session,
+        payment_order_id=order.id,
+        raw={"mode": "sandbox", "at": datetime.now(UTC).isoformat()},
+    )
 
 
 async def change_plan(session: AsyncSession, shop: Shop, plan_code: str) -> BillingOverview:
