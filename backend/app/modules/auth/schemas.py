@@ -24,6 +24,10 @@ class SignupShopRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     phone: str | None = Field(default=None, max_length=30)
     address: str | None = Field(default=None, max_length=500)
+    division: str | None = Field(default=None, max_length=80)
+    district: str | None = Field(default=None, max_length=80)
+    upazila: str | None = Field(default=None, max_length=80)
+    union_name: str | None = Field(default=None, max_length=120)
     business_type: BusinessType = BusinessType.grocery
 
     @field_validator("password")
@@ -55,6 +59,10 @@ class UpdateShopProfileRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     phone: str | None = Field(default=None, max_length=30)
     address: str | None = Field(default=None, max_length=500)
+    division: str | None = Field(default=None, max_length=80)
+    district: str | None = Field(default=None, max_length=80)
+    upazila: str | None = Field(default=None, max_length=80)
+    union_name: str | None = Field(default=None, max_length=120)
     logo_url: str | None = Field(default=None, max_length=400_000)
     clear_logo: bool = False
 
@@ -104,6 +112,10 @@ class ShopBrief(BaseModel):
     business_type: BusinessType = BusinessType.grocery
     phone: str | None = None
     address: str | None = None
+    division: str | None = None
+    district: str | None = None
+    upazila: str | None = None
+    union_name: str | None = None
     logo_url: str | None = None
 
 

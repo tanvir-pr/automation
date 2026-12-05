@@ -17,6 +17,7 @@ import type {
   Branch,
   PartyLedgerEntry,
   ExpiringItem,
+  InsightsAnalytics,
   Invoice,
   LowStockItem,
   MoneyAccount,
@@ -126,6 +127,10 @@ export const api = {
     name?: string;
     phone?: string;
     address?: string;
+    division?: string;
+    district?: string;
+    upazila?: string;
+    union_name?: string;
     logo_url?: string | null;
   }) =>
     request<User>("/api/v1/auth/shop-profile", {
@@ -143,6 +148,11 @@ export const api = {
 
   salesSummary: (from: string, to: string) =>
     request<SalesSummary>(`/api/v1/reports/sales-summary?from_date=${from}&to_date=${to}`),
+
+  insightsAnalytics: (from: string, to: string, grain: "auto" | "day" | "month" = "auto") =>
+    request<InsightsAnalytics>(
+      `/api/v1/reports/analytics?from_date=${from}&to_date=${to}&grain=${grain}`,
+    ),
 
   lowStock: () => request<LowStockItem[]>("/api/v1/reports/low-stock"),
 

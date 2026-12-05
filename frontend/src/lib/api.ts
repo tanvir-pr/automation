@@ -28,6 +28,7 @@ import type {
   StockCount,
   Quotation,
   ExpiringItem,
+  InsightsAnalytics,
   Invoice,
   LowStockItem,
   MoneyAccount,
@@ -132,6 +133,10 @@ export const api = {
     password: string;
     phone?: string;
     address?: string;
+    division?: string;
+    district?: string;
+    upazila?: string;
+    union_name?: string;
     business_type?: string;
   }) =>
     request<{ access_token: string; token_type: string }>(
@@ -155,13 +160,30 @@ export const api = {
     name?: string;
     phone?: string;
     address?: string;
+    division?: string;
+    district?: string;
+    upazila?: string;
+    union_name?: string;
     logo_url?: string | null;
     clear_logo?: boolean;
-  }) =>
-    request<User>("/api/v1/auth/shop-profile", {
+  }) => {
+    // Prod API may not accept geo keys yet — send core fields first-class;
+    // callers may also retry without geo on 422.
+    const payload: Record<string, unknown> = {};
+    if (body.name !== undefined) payload.name = body.name;
+    if (body.phone !== undefined) payload.phone = body.phone;
+    if (body.address !== undefined) payload.address = body.address;
+    if (body.logo_url !== undefined) payload.logo_url = body.logo_url;
+    if (body.clear_logo !== undefined) payload.clear_logo = body.clear_logo;
+    if (body.division !== undefined) payload.division = body.division;
+    if (body.district !== undefined) payload.district = body.district;
+    if (body.upazila !== undefined) payload.upazila = body.upazila;
+    if (body.union_name !== undefined) payload.union_name = body.union_name;
+    return request<User>("/api/v1/auth/shop-profile", {
       method: "PATCH",
-      body: JSON.stringify(body),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   inviteStaff: (body: { name?: string; email: string; role: "staff" | "manager" }) =>
     request<{
@@ -183,6 +205,11 @@ export const api = {
   salesSummary: (from: string, to: string) =>
     request<SalesSummary>(
       `/api/v1/reports/sales-summary?from_date=${from}&to_date=${to}`,
+    ),
+
+  insightsAnalytics: (from: string, to: string, grain: "auto" | "day" | "month" = "auto") =>
+    request<InsightsAnalytics>(
+      `/api/v1/reports/analytics?from_date=${from}&to_date=${to}&grain=${grain}`,
     ),
 
   lowStock: () => request<LowStockItem[]>("/api/v1/reports/low-stock"),
@@ -441,6 +468,9 @@ export const api = {
     phone: string;
     email: string;
     area?: string | null;
+    division?: string | null;
+    district?: string | null;
+    upazila?: string | null;
     credit_limit?: string | number;
     opening_due?: string | number;
     offer_opt_in?: boolean;

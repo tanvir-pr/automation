@@ -2,62 +2,65 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../auth";
+import { useI18n } from "../i18n";
 import { Atmosphere, Btn, Glass, LinkRow } from "../ui";
-import { colors, space, tabReserve, type } from "../theme";
+import { space, tabReserve, type, useTheme } from "../theme";
 import { getShopProfile } from "../shopProfiles";
 
+type GroupKey = "sales" | "stock" | "people" | "money" | "tools" | "account";
+
 const GROUPS: {
-  title: string;
-  items: { name: string; title: string; sub: string; href: string }[];
+  key: GroupKey;
+  items: { name: string; titleEn: string; titleBn: string; subEn: string; subBn: string; href: string }[];
 }[] = [
   {
-    title: "সেল",
+    key: "sales",
     items: [
-      { name: "Sales", title: "Sales", sub: "Bills & reprint", href: "/sales" },
-      { name: "Quotations", title: "Quotations", sub: "Offer then convert", href: "/quotations" },
-      { name: "Returns", title: "Returns", sub: "Return against bill", href: "/returns" },
-      { name: "Shifts", title: "Shifts", sub: "Open / close drawer", href: "/shifts" },
+      { name: "Sales", titleEn: "Sales", titleBn: "সেল / বিল", subEn: "Bills & reprint", subBn: "বিল ও রসিদ", href: "/sales" },
+      { name: "Quotations", titleEn: "Quotations", titleBn: "কোটেশন", subEn: "Offer then convert", subBn: "অফার থেকে সেল", href: "/quotations" },
+      { name: "Returns", titleEn: "Returns", titleBn: "রিটার্ন", subEn: "Return against bill", subBn: "বিল অনুযায়ী রিটার্ন", href: "/returns" },
+      { name: "Shifts", titleEn: "Shifts", titleBn: "শিফট", subEn: "Open / close drawer", subBn: "ড্রয়ার খোলা/বন্ধ", href: "/shifts" },
     ],
   },
   {
-    title: "স্টক",
+    key: "stock",
     items: [
-      { name: "Purchases", title: "Purchases", sub: "Buy from suppliers", href: "/purchases" },
-      { name: "Suppliers", title: "Suppliers", sub: "Add & pay", href: "/suppliers" },
-      { name: "Stock", title: "Stock count", sub: "Physical count", href: "/stock" },
-      { name: "Labels", title: "Barcode labels", sub: "Generate & print", href: "/labels" },
-      { name: "Costs", title: "Costs / loss", sub: "Rent, bills, expiry", href: "/costs" },
+      { name: "Purchases", titleEn: "Purchases", titleBn: "পারচেজ", subEn: "Buy from suppliers", subBn: "সাপ্লায়ার থেকে কেনা", href: "/purchases" },
+      { name: "Suppliers", titleEn: "Suppliers", titleBn: "সাপ্লায়ার", subEn: "Add & pay", subBn: "যোগ ও পেমেন্ট", href: "/suppliers" },
+      { name: "Stock", titleEn: "Stock count", titleBn: "স্টক কাউন্ট", subEn: "Physical count", subBn: "ফিজিক্যাল কাউন্ট", href: "/stock" },
+      { name: "Labels", titleEn: "Barcode labels", titleBn: "বারকোড লেবেল", subEn: "Generate & print", subBn: "তৈরি ও প্রিন্ট", href: "/labels" },
+      { name: "Costs", titleEn: "Costs / loss", titleBn: "খরচ / লস", subEn: "Rent, bills, expiry", subBn: "ভাড়া, বিল, এক্সপায়ারি", href: "/costs" },
     ],
   },
   {
-    title: "মানুষ",
+    key: "people",
     items: [
-      { name: "Customers", title: "Customers", sub: "Due & collect", href: "/customers" },
-      { name: "Coupons", title: "Coupons", sub: "Discount codes", href: "/coupons" },
-      { name: "Commissions", title: "Commission", sub: "Rules & entries", href: "/commissions" },
+      { name: "Customers", titleEn: "Customers", titleBn: "কাস্টমার", subEn: "Due & collect", subBn: "বাকি ও আদায়", href: "/customers" },
+      { name: "Coupons", titleEn: "Coupons", titleBn: "কুপন", subEn: "Discount codes", subBn: "ডিসকাউন্ট কোড", href: "/coupons" },
+      { name: "Commissions", titleEn: "Commission", titleBn: "কমিশন", subEn: "Rules & entries", subBn: "রুল ও এন্ট্রি", href: "/commissions" },
     ],
   },
   {
-    title: "টাকা",
+    key: "money",
     items: [
-      { name: "Money", title: "Money / wallets", sub: "Cash · bKash · Nagad · Bank", href: "/money" },
+      { name: "Money", titleEn: "Money / wallets", titleBn: "টাকা / ওয়ালেট", subEn: "Cash · bKash · Nagad · Bank", subBn: "নগদ · বিকাশ · নগদ · ব্যাংক", href: "/money" },
     ],
   },
   {
-    title: "টুলস",
+    key: "tools",
     items: [
-      { name: "Insights", title: "Insights", sub: "Reorder & seasonal", href: "/insights" },
-      { name: "Logistics", title: "Vans", sub: "Deliveries", href: "/logistics" },
-      { name: "Ops", title: "SMS / Ops", sub: "Daily SMS & offers", href: "/ops" },
-      { name: "Automation", title: "Shop alerts", sub: "Scan & approve", href: "/automation" },
-      { name: "Chat", title: "AI helper", sub: "Ask the shop AI", href: "/chat" },
+      { name: "Insights", titleEn: "Insights", titleBn: "ইনসাইট", subEn: "Reorder & seasonal", subBn: "রিঅর্ডার ও সিজনাল", href: "/insights" },
+      { name: "Logistics", titleEn: "Vans", titleBn: "ভ্যান", subEn: "Deliveries", subBn: "ডেলিভারি", href: "/logistics" },
+      { name: "Ops", titleEn: "SMS / Ops", titleBn: "SMS / অপস", subEn: "Daily SMS & offers", subBn: "দৈনিক SMS ও অফার", href: "/ops" },
+      { name: "Automation", titleEn: "Shop alerts", titleBn: "অ্যালার্ট", subEn: "Scan & approve", subBn: "স্ক্যান ও অ্যাপ্রুভ", href: "/automation" },
+      { name: "Chat", titleEn: "AI helper", titleBn: "AI হেল্পার", subEn: "Ask the shop AI", subBn: "দোকান AI জিজ্ঞাসা", href: "/chat" },
     ],
   },
   {
-    title: "অ্যাকাউন্ট",
+    key: "account",
     items: [
-      { name: "Billing", title: "Billing", sub: "Plan & pay", href: "/billing" },
-      { name: "Settings", title: "Settings", sub: "Invite staff", href: "/settings" },
+      { name: "Billing", titleEn: "Billing", titleBn: "বিলিং", subEn: "Plan & pay", subBn: "প্ল্যান ও পেমেন্ট", href: "/billing" },
+      { name: "Settings", titleEn: "Settings", titleBn: "সেটিংস", subEn: "Theme, language, team", subBn: "থিম, ভাষা, টিম", href: "/settings" },
     ],
   },
 ];
@@ -66,14 +69,33 @@ export function MoreScreen() {
   const nav = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { user, shopName, mobileAllowed, logout } = useAuth();
+  const { t, bn } = useI18n();
+  const { colors: c } = useTheme();
   const profile = getShopProfile(user?.shop?.business_type);
+
+  const groupTitle: Record<GroupKey, string> = {
+    sales: t("more.sales"),
+    stock: t("more.stock"),
+    people: t("more.people"),
+    money: t("more.money"),
+    tools: t("more.tools"),
+    account: t("more.account"),
+  };
+
   const groups = GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((item) => !profile.hideNav.includes(item.href)),
+    title: groupTitle[g.key],
+    items: g.items
+      .filter((item) => !profile.hideNav.includes(item.href))
+      .map((item) => ({
+        ...item,
+        title: bn ? item.titleBn : item.titleEn,
+        sub: bn ? item.subBn : item.subEn,
+      })),
   })).filter((g) => g.items.length);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+    <View style={{ flex: 1, backgroundColor: c.canvas }}>
       <Atmosphere />
       <ScrollView
         style={{ flex: 1 }}
@@ -83,30 +105,30 @@ export function MoreScreen() {
           paddingBottom: tabReserve + 16,
         }}
       >
-        <Text style={type.kicker}>মেনু</Text>
-        <Text style={[type.largeTitle, { marginBottom: 14 }]}>আরও</Text>
+        <Text style={[type.kicker, { color: c.accent }]}>{t("more.menu")}</Text>
+        <Text style={[type.largeTitle, { marginBottom: 14, color: c.ink }]}>{t("more.title")}</Text>
         <Glass style={styles.profile} intensity={50}>
-          <View style={[styles.avatar, { backgroundColor: profile.accent }]}>
+          <View style={[styles.avatar, { backgroundColor: profile.accent || c.accent }]}>
             <Text style={styles.avatarText}>
               {(shopName || user?.shop?.name || "S").slice(0, 1).toUpperCase()}
             </Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.headline}>{shopName || user?.shop?.name || "Shop"}</Text>
-            <Text style={[type.footnote, { marginTop: 3 }]}>
-              {user?.name} · {user?.role} · {profile.bn}
-              {mobileAllowed === false ? " · mobile off" : ""}
+            <Text style={[type.headline, { color: c.ink }]}>{shopName || user?.shop?.name || "Shop"}</Text>
+            <Text style={[type.footnote, { marginTop: 3, color: c.muted }]}>
+              {user?.name} · {user?.role} · {bn ? profile.bn : profile.en}
+              {mobileAllowed === false ? (bn ? " · মোবাইল বন্ধ" : " · mobile off") : ""}
             </Text>
           </View>
         </Glass>
 
         {groups.map((g) => (
-          <View key={g.title} style={{ marginBottom: 18 }}>
-            <Text style={styles.group}>{g.title}</Text>
+          <View key={g.key} style={{ marginBottom: 18 }}>
+            <Text style={[styles.group, { color: c.muted }]}>{g.title}</Text>
             <Glass style={{ paddingVertical: 2 }}>
               {g.items.map((item, idx) => (
                 <View key={item.name}>
-                  {idx ? <View style={styles.hairline} /> : null}
+                  {idx ? <View style={[styles.hairline, { backgroundColor: c.border }]} /> : null}
                   <LinkRow
                     grouped
                     title={item.title}
@@ -119,7 +141,7 @@ export function MoreScreen() {
           </View>
         ))}
 
-        <Btn label="Log out" tone="danger" onPress={() => void logout()} />
+        <Btn label={t("settings.logout")} tone="danger" onPress={() => void logout()} />
       </ScrollView>
     </View>
   );
@@ -137,7 +159,6 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 16,
-    backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -149,5 +170,5 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 0.6,
   },
-  hairline: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 14 },
+  hairline: { height: StyleSheet.hairlineWidth, marginLeft: 14 },
 });

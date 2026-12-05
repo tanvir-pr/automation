@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, money } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { waLink } from "@/lib/wa";
+import { BdAddressFields } from "@/components/BdAddressFields";
 import { SectionTip } from "@/components/SectionTip";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import type { Customer, CustomerHistoryItem, PartyLedgerEntry } from "@/lib/types";
@@ -33,6 +34,9 @@ export default function CustomersPage() {
   const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newArea, setNewArea] = useState("");
+  const [newDivision, setNewDivision] = useState("");
+  const [newDistrict, setNewDistrict] = useState("");
+  const [newUpazila, setNewUpazila] = useState("");
   const [newOpeningDue, setNewOpeningDue] = useState("");
   const [creating, setCreating] = useState(false);
   const [editLimit, setEditLimit] = useState("");
@@ -40,6 +44,9 @@ export default function CustomersPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editArea, setEditArea] = useState("");
+  const [editDivision, setEditDivision] = useState("");
+  const [editDistrict, setEditDistrict] = useState("");
+  const [editUpazila, setEditUpazila] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const [notifying, setNotifying] = useState<string | null>(null);
 
@@ -64,6 +71,9 @@ export default function CustomersPage() {
     setEditPhone(customer.phone);
     setEditEmail(customer.email);
     setEditArea(customer.area || "");
+    setEditDivision(customer.division || "");
+    setEditDistrict(customer.district || "");
+    setEditUpazila(customer.upazila || "");
     setEditLimit(String(customer.credit_limit ?? "0"));
     try {
       const [h, l, link] = await Promise.all([
@@ -91,6 +101,9 @@ export default function CustomersPage() {
         phone: editPhone.trim(),
         email: editEmail.trim(),
         area: editArea.trim() || null,
+        division: editDivision.trim() || null,
+        district: editDistrict.trim() || null,
+        upazila: editUpazila.trim() || null,
         credit_limit: editLimit || "0",
       });
       setSelected(updated);
@@ -148,6 +161,9 @@ export default function CustomersPage() {
         phone,
         email,
         area: newArea.trim() || null,
+        division: newDivision.trim() || null,
+        district: newDistrict.trim() || null,
+        upazila: newUpazila.trim() || null,
         credit_limit: 0,
         opening_due: newOpeningDue.trim() || 0,
       });
@@ -155,6 +171,9 @@ export default function CustomersPage() {
       setNewPhone("");
       setNewEmail("");
       setNewArea("");
+      setNewDivision("");
+      setNewDistrict("");
+      setNewUpazila("");
       setNewOpeningDue("");
       setMsg(bn ? "কাস্টমার যোগ হয়েছে" : "Customer added");
       await load();
@@ -172,39 +191,52 @@ export default function CustomersPage() {
 
       <SectionTip kind="customers" />
 
-      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
-        <input
-          className="field"
-          placeholder={bn ? "নাম" : "Name"}
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-        <input
-          className="field"
-          placeholder="01XXXXXXXXX"
-          value={newPhone}
-          onChange={(e) => setNewPhone(e.target.value)}
-        />
-        <input
-          className="field"
-          type="email"
-          placeholder={bn ? "ইমেইল (ঐচ্ছিক)" : "Email (optional)"}
-          value={newEmail}
-          onChange={(e) => setNewEmail(e.target.value)}
-        />
-        <input
-          className="field"
-          placeholder={bn ? "এলাকা (ঐচ্ছিক)" : "Area (optional)"}
-          value={newArea}
-          onChange={(e) => setNewArea(e.target.value)}
-        />
-        <input
-          className="field"
-          inputMode="decimal"
-          placeholder={bn ? "খাতা ওপেনিং বাকি ৳" : "Opening due ৳"}
-          value={newOpeningDue}
-          onChange={(e) => setNewOpeningDue(e.target.value)}
-          title={bn ? "কাগজের খাতা থেকে পুরনো বাকি" : "Import paper khata balance"}
+      <section className="panel space-y-3 p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            className="field"
+            placeholder={bn ? "নাম" : "Name"}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          <input
+            className="field"
+            placeholder="01XXXXXXXXX"
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+          />
+          <input
+            className="field"
+            type="email"
+            placeholder={bn ? "ইমেইল (ঐচ্ছিক)" : "Email (optional)"}
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+          />
+          <input
+            className="field"
+            inputMode="decimal"
+            placeholder={bn ? "খাতা ওপেনিং বাকি ৳" : "Opening due ৳"}
+            value={newOpeningDue}
+            onChange={(e) => setNewOpeningDue(e.target.value)}
+            title={bn ? "কাগজের খাতা থেকে পুরনো বাকি" : "Import paper khata balance"}
+          />
+        </div>
+        <BdAddressFields
+          bn={bn}
+          showUnion={false}
+          compact
+          value={{
+            division: newDivision,
+            district: newDistrict,
+            upazila: newUpazila,
+            address: newArea,
+          }}
+          onChange={(next) => {
+            setNewDivision(next.division);
+            setNewDistrict(next.district);
+            setNewUpazila(next.upazila);
+            setNewArea(next.address);
+          }}
         />
         <button
           className="btn btn-primary"
@@ -401,16 +433,29 @@ export default function CustomersPage() {
                   />
                   <input
                     className="field"
-                    value={editArea}
-                    onChange={(e) => setEditArea(e.target.value)}
-                    placeholder={bn ? "এলাকা" : "Area"}
-                  />
-                  <input
-                    className="field"
                     value={editLimit}
                     onChange={(e) => setEditLimit(e.target.value)}
                     placeholder={bn ? "ক্রেডিট লিমিট ৳" : "Credit limit ৳"}
                   />
+                  <div className="sm:col-span-2">
+                    <BdAddressFields
+                      bn={bn}
+                      showUnion={false}
+                      compact
+                      value={{
+                        division: editDivision,
+                        district: editDistrict,
+                        upazila: editUpazila,
+                        address: editArea,
+                      }}
+                      onChange={(next) => {
+                        setEditDivision(next.division);
+                        setEditDistrict(next.district);
+                        setEditUpazila(next.upazila);
+                        setEditArea(next.address);
+                      }}
+                    />
+                  </div>
                   <button
                     className="btn btn-primary"
                     type="button"

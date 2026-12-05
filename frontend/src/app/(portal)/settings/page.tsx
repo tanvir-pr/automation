@@ -3,6 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { LanguageSwitch, useI18n } from "@/lib/i18n";
+import { ThemePicker } from "@/lib/theme";
 import { fileToLogoDataUrl } from "@/lib/image";
 import type {
   BillingOverview,
@@ -12,7 +14,9 @@ import type {
   User,
 } from "@/lib/types";
 import { BUSINESS_TYPE_LIST, getShopProfile } from "@/lib/shopProfiles";
+import { BdAddressFields } from "@/components/BdAddressFields";
 import { Alert, PageHeader } from "@/components/ui";
+import { formatBdAddress } from "@/lib/bdLocations";
 import Link from "next/link";
 
 const FEATURE_LABELS: { key: keyof ShopFeatures; label: string }[] = [
@@ -24,8 +28,20 @@ const FEATURE_LABELS: { key: keyof ShopFeatures; label: string }[] = [
   { key: "storefront", label: "Storefront" },
 ];
 
+const SETTINGS_NAV = [
+  { id: "appearance", en: "Appearance", bn: "দেখা" },
+  { id: "shop-brand", en: "Shop brand", bn: "দোকান" },
+  { id: "category", en: "Category", bn: "ক্যাটাগরি" },
+  { id: "account", en: "Account", bn: "অ্যাকাউন্ট" },
+  { id: "team", en: "Team", bn: "টিম" },
+  { id: "access", en: "Access", bn: "অ্যাক্সেস" },
+  { id: "features", en: "Features", bn: "ফিচার" },
+] as const;
+
 export default function SettingsPage() {
   const { user, refresh } = useAuth();
+  const { lang } = useI18n();
+  const bn = lang === "bn";
   const [overview, setOverview] = useState<BillingOverview | null>(null);
   const [error, setError] = useState("");
   const [inviteMsg, setInviteMsg] = useState("");
@@ -42,6 +58,10 @@ export default function SettingsPage() {
   const [shopName, setShopName] = useState("");
   const [shopPhone, setShopPhone] = useState("");
   const [shopAddress, setShopAddress] = useState("");
+  const [shopDivision, setShopDivision] = useState("");
+  const [shopDistrict, setShopDistrict] = useState("");
+  const [shopUpazila, setShopUpazila] = useState("");
+  const [shopUnion, setShopUnion] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMsg, setProfileMsg] = useState("");
   const [staff, setStaff] = useState<User[]>([]);
@@ -73,7 +93,19 @@ export default function SettingsPage() {
     setShopName(user?.shop?.name || "");
     setShopPhone(user?.shop?.phone || "");
     setShopAddress(user?.shop?.address || "");
-  }, [user?.shop?.name, user?.shop?.phone, user?.shop?.address]);
+    setShopDivision(user?.shop?.division || "");
+    setShopDistrict(user?.shop?.district || "");
+    setShopUpazila(user?.shop?.upazila || "");
+    setShopUnion(user?.shop?.union_name || "");
+  }, [
+    user?.shop?.name,
+    user?.shop?.phone,
+    user?.shop?.address,
+    user?.shop?.division,
+    user?.shop?.district,
+    user?.shop?.upazila,
+    user?.shop?.union_name,
+  ]);
 
   async function onInvite(e: FormEvent) {
     e.preventDefault();
@@ -105,20 +137,71 @@ export default function SettingsPage() {
 
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
-    if (!canInvite) return;
+    if (!canInvite) {
+      setError(
+        bn
+          ? "শুধু অ্যাডমিন/ম্যানেজার দোকান প্রোফাইল সেভ করতে পারে।"
+          : "Only admin/manager can save shop profile.",
+      );
+      return;
+    }
     setProfileBusy(true);
     setProfileMsg("");
     setError("");
+    const street = shopAddress.trim();
+    const division = shopDivision.trim();
+    const district = shopDistrict.trim();
+    const upazila = shopUpazila.trim();
+    const union_name = shopUnion.trim();
+    // Always write a readable full line into `address` so it persists even on
+    // older APIs that do not yet store division/district/upazila columns.
+    const addressLine =
+      formatBdAddress({
+        address: street,
+        union_name,
+        upazila,
+        district,
+        division,
+      }) || street;
     try {
       await api.updateShopProfile({
         name: shopName.trim(),
         phone: shopPhone.trim(),
-        address: shopAddress.trim(),
+        address: addressLine,
+        division,
+        district,
+        upazila,
+        union_name,
       });
       await refresh();
-      setProfileMsg("Shop profile saved");
+      setProfileMsg(bn ? "ঠিকানাসহ প্রোফাইল সেভ হয়েছে" : "Profile saved with address");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save profile");
+      // Older API may reject unknown geo fields — retry with address only.
+      const msg = err instanceof ApiError ? err.message : "Could not save profile";
+      const looksLikeExtraField =
+        /division|district|upazila|union|extra|unexpected|field/i.test(msg) ||
+        (err instanceof ApiError && err.status === 422);
+      if (looksLikeExtraField) {
+        try {
+          await api.updateShopProfile({
+            name: shopName.trim(),
+            phone: shopPhone.trim(),
+            address: addressLine,
+          });
+          await refresh();
+          setShopAddress(addressLine);
+          setProfileMsg(
+            bn
+              ? "ঠিকানা সেভ হয়েছে (বিভাগ/জেলা address লাইনে রাখা হয়েছে)"
+              : "Address saved (geo packed into address line)",
+          );
+          return;
+        } catch (err2) {
+          setError(err2 instanceof ApiError ? err2.message : "Could not save profile");
+          return;
+        }
+      }
+      setError(msg);
     } finally {
       setProfileBusy(false);
     }
@@ -177,17 +260,60 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Shop profile, staff invites, access, and features." />
+      <PageHeader
+        title={bn ? "সেটিংস" : "Settings"}
+        subtitle={
+          bn
+            ? "থিম, ভাষা, দোকান প্রোফাইল, স্টাফ ও ফিচার — এক জায়গায়।"
+            : "Theme, language, shop profile, staff, and features — organized in one place."
+        }
+      />
       {error ? <Alert>{error}</Alert> : null}
       {inviteMsg ? <Alert tone="ok">{inviteMsg}</Alert> : null}
       {typeMsg ? <Alert tone="ok">{typeMsg}</Alert> : null}
       {profileMsg ? <Alert tone="ok">{profileMsg}</Alert> : null}
 
+      <nav
+        className="flex flex-wrap gap-2"
+        aria-label={bn ? "সেটিংস বিভাগ" : "Settings sections"}
+      >
+        {SETTINGS_NAV.map((item) => (
+          <a key={item.id} href={`#${item.id}`} className="btn btn-ghost btn-sm">
+            {bn ? item.bn : item.en}
+          </a>
+        ))}
+      </nav>
+
+      <section id="appearance" className="panel space-y-4 p-4 scroll-mt-20">
+        <div>
+          <h2 className="text-sm font-semibold">{bn ? "দেখা ও ভাষা" : "Appearance & language"}</h2>
+          <p className="text-xs text-[var(--muted)]">
+            {bn
+              ? "১০টি কালার থিম ও বাংলা/ইংরেজি — পছন্দ এই ডিভাইসে সেভ হয়।"
+              : "10 color themes and Bangla/English — saved on this device."}
+          </p>
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            {bn ? "থিম" : "Theme"}
+          </p>
+          <ThemePicker />
+        </div>
+        <div className="space-y-2 border-t border-[var(--line)] pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            {bn ? "ভাষা" : "Language"}
+          </p>
+          <LanguageSwitch />
+        </div>
+      </section>
+
       <section id="shop-brand" className="panel space-y-4 p-4 scroll-mt-20">
         <div>
-          <h2 className="text-sm font-semibold">Shop brand & contact</h2>
+          <h2 className="text-sm font-semibold">{bn ? "দোকানের ব্র্যান্ড ও যোগাযোগ" : "Shop brand & contact"}</h2>
           <p className="text-xs text-[var(--muted)]">
-            Logo and address appear on thermal receipts and in the sidebar after login.
+            {bn
+              ? "লোগো ও ঠিকানা রসিদ এবং সাইডবারে দেখা যায়।"
+              : "Logo and address appear on thermal receipts and in the sidebar after login."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-4">
@@ -217,32 +343,45 @@ export default function SettingsPage() {
         </div>
         <form onSubmit={(e) => void saveProfile(e)} className="grid gap-3 sm:grid-cols-2">
           <label className="field-label sm:col-span-2">
-            Shop name
+            {bn ? "দোকানের নাম" : "Shop name"}
             <input className="field mt-1" value={shopName} onChange={(e) => setShopName(e.target.value)} required />
           </label>
-          <label className="field-label">
-            Phone
+          <label className="field-label sm:col-span-2">
+            {bn ? "ফোন" : "Phone"}
             <input className="field mt-1" value={shopPhone} onChange={(e) => setShopPhone(e.target.value)} />
           </label>
-          <label className="field-label sm:col-span-2">
-            Address
-            <textarea
-              className="field mt-1 min-h-[4rem] resize-y"
-              value={shopAddress}
-              onChange={(e) => setShopAddress(e.target.value)}
-              placeholder="Shown on receipt"
+          <div className="sm:col-span-2 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+              {bn ? "ঠিকানা" : "Address"}
+            </p>
+            <BdAddressFields
+              bn={bn}
+              value={{
+                division: shopDivision,
+                district: shopDistrict,
+                upazila: shopUpazila,
+                union_name: shopUnion,
+                address: shopAddress,
+              }}
+              onChange={(next) => {
+                setShopDivision(next.division);
+                setShopDistrict(next.district);
+                setShopUpazila(next.upazila);
+                setShopUnion(next.union_name || "");
+                setShopAddress(next.address);
+              }}
             />
-          </label>
+          </div>
           <div className="sm:col-span-2">
             <button className="btn btn-primary" type="submit" disabled={!canInvite || profileBusy}>
-              {profileBusy ? "Saving…" : "Save profile"}
+              {profileBusy ? (bn ? "সেভ হচ্ছে…" : "Saving…") : bn ? "প্রোফাইল সেভ" : "Save profile"}
             </button>
           </div>
         </form>
       </section>
 
-      <section className="panel space-y-3 p-4">
-        <h2 className="text-sm font-semibold">Shop category</h2>
+      <section id="category" className="panel space-y-3 p-4 scroll-mt-20">
+        <h2 className="text-sm font-semibold">{bn ? "দোকানের ক্যাটাগরি" : "Shop category"}</h2>
         <p className="text-xs text-[var(--muted)]">
           Locked after signup. Only company platform admin can change it — submit an application
           below.
@@ -327,8 +466,8 @@ export default function SettingsPage() {
         ) : null}
       </section>
 
-      <section className="panel space-y-3 p-4">
-        <h2 className="text-sm font-semibold">Signed-in user</h2>
+      <section id="account" className="panel space-y-3 p-4 scroll-mt-20">
+        <h2 className="text-sm font-semibold">{bn ? "সাইন-ইন ইউজার" : "Signed-in user"}</h2>
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-[var(--muted)]">Name</dt>
@@ -350,9 +489,11 @@ export default function SettingsPage() {
       </section>
 
       {canInvite ? (
-        <section className="panel space-y-3 p-4">
-          <h2 className="text-sm font-semibold">Team roster</h2>
-          <p className="text-xs text-[var(--muted)]">Active staff and managers on this shop.</p>
+        <section id="team" className="panel space-y-3 p-4 scroll-mt-20">
+          <h2 className="text-sm font-semibold">{bn ? "টিম রোস্টার" : "Team roster"}</h2>
+          <p className="text-xs text-[var(--muted)]">
+            {bn ? "এই দোকানের সক্রিয় স্টাফ ও ম্যানেজার।" : "Active staff and managers on this shop."}
+          </p>
           <ul className="space-y-2 text-sm">
             {staff.map((s) => (
               <li key={s.id} className="list-row border-b border-[var(--line)] py-2">
@@ -432,8 +573,8 @@ export default function SettingsPage() {
         </section>
       ) : null}
 
-      <section className="panel space-y-3 p-4">
-        <h2 className="text-sm font-semibold">Shop & access</h2>
+      <section id="access" className="panel space-y-3 p-4 scroll-mt-20">
+        <h2 className="text-sm font-semibold">{bn ? "দোকান ও অ্যাক্সেস" : "Shop & access"}</h2>
         {overview ? (
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <div>
@@ -479,10 +620,12 @@ export default function SettingsPage() {
         </Link>
       </section>
 
-      <section className="panel space-y-3 p-4">
-        <h2 className="text-sm font-semibold">Features</h2>
+      <section id="features" className="panel space-y-3 p-4 scroll-mt-20">
+        <h2 className="text-sm font-semibold">{bn ? "ফিচার" : "Features"}</h2>
         <p className="text-xs text-[var(--muted)]">
-          Configured by platform admin. “Active now” = access window open and feature enabled.
+          {bn
+            ? "প্ল্যাটফর্ম অ্যাডমিন কনফিগার করে। “Active now” = অ্যাক্সেস খোলা এবং ফিচার চালু।"
+            : "Configured by platform admin. “Active now” = access window open and feature enabled."}
         </p>
         {overview?.features_effective ? (
           <ul className="space-y-2 text-sm">

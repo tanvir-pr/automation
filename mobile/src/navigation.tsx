@@ -1,10 +1,11 @@
-import { NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { useAuth } from "./auth";
-import { colors, fonts, glassStyle, shadow, type } from "./theme";
+import { useI18n } from "./i18n";
+import { fonts, glassStyle, shadow, type, useTheme } from "./theme";
 import { LoginScreen } from "./screens/LoginScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { PosScreen } from "./screens/PosScreen";
@@ -43,13 +44,18 @@ const TAB_ICONS: Record<string, string> = {
 };
 
 function TabBarGlass() {
+  const { colors: c } = useTheme();
   return (
     <View style={[styles.tabGlassWrap, shadow.float]}>
       <BlurView
         intensity={64}
-        tint="systemChromeMaterialLight"
+        tint={c.tabBlur}
         experimentalBlurMethod="dimezisBlurView"
-        style={[StyleSheet.absoluteFill, glassStyle, { borderRadius: 32 }]}
+        style={[
+          StyleSheet.absoluteFill,
+          glassStyle,
+          { borderRadius: 32, backgroundColor: c.panel },
+        ]}
       />
     </View>
   );
@@ -57,13 +63,16 @@ function TabBarGlass() {
 
 function MainTabs() {
   const { mobileAllowed } = useAuth();
+  const { t } = useI18n();
+  const { colors: c } = useTheme();
+
   return (
     <Tabs.Navigator
       detachInactiveScreens={Platform.OS !== "web"}
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.muted,
+        tabBarActiveTintColor: c.accent,
+        tabBarInactiveTintColor: c.muted,
         tabBarLabelStyle: {
           fontFamily: fonts.ui,
           fontWeight: "600",
@@ -81,7 +90,7 @@ function MainTabs() {
         safeAreaInsets: { bottom: 0 },
         sceneStyle: {
           flex: 1,
-          backgroundColor: colors.canvas,
+          backgroundColor: c.canvas,
           ...(Platform.OS === "web" ? ({ display: "flex" } as object) : null),
         },
         lazy: true,
@@ -91,15 +100,19 @@ function MainTabs() {
       <Tabs.Screen
         name="Home"
         component={DashboardScreen}
-        options={{ title: "Home", tabBarLabel: "হোম" }}
+        options={{ title: t("tab.home"), tabBarLabel: t("tab.home") }}
       />
-      <Tabs.Screen name="POS" component={PosScreen} options={{ tabBarLabel: "সেল" }} />
-      <Tabs.Screen name="Products" component={ProductsScreen} options={{ tabBarLabel: "স্টক" }} />
+      <Tabs.Screen name="POS" component={PosScreen} options={{ tabBarLabel: t("tab.pos") }} />
+      <Tabs.Screen
+        name="Products"
+        component={ProductsScreen}
+        options={{ tabBarLabel: t("tab.products") }}
+      />
       <Tabs.Screen
         name="More"
         component={MoreScreen}
         options={{
-          tabBarLabel: "আরও",
+          tabBarLabel: t("tab.more"),
           tabBarBadge: mobileAllowed === false ? "!" : undefined,
         }}
       />
@@ -108,51 +121,72 @@ function MainTabs() {
 }
 
 function AuthenticatedApp() {
+  const { t } = useI18n();
+  const { colors: c, themeId } = useTheme();
+
   return (
     <AppStack.Navigator
+      key={themeId}
       screenOptions={{
-        headerStyle: { backgroundColor: colors.canvas },
-        headerTintColor: colors.ink,
-        headerTitleStyle: { fontWeight: "700", fontFamily: fonts.ui },
+        headerStyle: { backgroundColor: c.canvas },
+        headerTintColor: c.ink,
+        headerTitleStyle: { fontWeight: "700", fontFamily: fonts.ui, color: c.ink },
         headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.canvas },
+        contentStyle: { backgroundColor: c.canvas },
       }}
     >
       <AppStack.Screen name="Tabs" component={MainTabs} options={{ headerShown: false }} />
-      <AppStack.Screen name="Sales" component={SalesScreen} options={{ title: "Sales" }} />
-      <AppStack.Screen name="Quotations" component={QuotationsScreen} options={{ title: "Quotations" }} />
-      <AppStack.Screen name="Returns" component={ReturnsScreen} options={{ title: "Returns" }} />
-      <AppStack.Screen name="Labels" component={LabelsScreen} options={{ title: "Barcode labels" }} />
-      <AppStack.Screen name="Costs" component={CostsScreen} options={{ title: "Costs / loss" }} />
-      <AppStack.Screen name="Coupons" component={CouponsScreen} options={{ title: "Coupons" }} />
-      <AppStack.Screen name="Shifts" component={ShiftsScreen} options={{ title: "Shifts" }} />
-      <AppStack.Screen name="Purchases" component={PurchasesScreen} options={{ title: "Purchases" }} />
-      <AppStack.Screen name="Suppliers" component={SuppliersScreen} options={{ title: "Suppliers" }} />
-      <AppStack.Screen name="Stock" component={StockScreen} options={{ title: "Stock count" }} />
-      <AppStack.Screen name="Customers" component={CustomersScreen} options={{ title: "Customers" }} />
-      <AppStack.Screen name="Money" component={MoneyScreen} options={{ title: "Money" }} />
+      <AppStack.Screen name="Sales" component={SalesScreen} options={{ title: t("nav.sales") }} />
+      <AppStack.Screen
+        name="Quotations"
+        component={QuotationsScreen}
+        options={{ title: t("nav.quotations") }}
+      />
+      <AppStack.Screen name="Returns" component={ReturnsScreen} options={{ title: t("nav.returns") }} />
+      <AppStack.Screen name="Labels" component={LabelsScreen} options={{ title: t("nav.labels") }} />
+      <AppStack.Screen name="Costs" component={CostsScreen} options={{ title: t("nav.costs") }} />
+      <AppStack.Screen name="Coupons" component={CouponsScreen} options={{ title: t("nav.coupons") }} />
+      <AppStack.Screen name="Shifts" component={ShiftsScreen} options={{ title: t("nav.shifts") }} />
+      <AppStack.Screen
+        name="Purchases"
+        component={PurchasesScreen}
+        options={{ title: t("nav.purchases") }}
+      />
+      <AppStack.Screen
+        name="Suppliers"
+        component={SuppliersScreen}
+        options={{ title: t("nav.suppliers") }}
+      />
+      <AppStack.Screen name="Stock" component={StockScreen} options={{ title: t("nav.stock") }} />
+      <AppStack.Screen
+        name="Customers"
+        component={CustomersScreen}
+        options={{ title: t("nav.customers") }}
+      />
+      <AppStack.Screen name="Money" component={MoneyScreen} options={{ title: t("nav.money") }} />
       <AppStack.Screen
         name="Commissions"
         component={CommissionsScreen}
-        options={{ title: "Commission" }}
+        options={{ title: t("nav.commissions") }}
       />
-      <AppStack.Screen name="Insights" component={InsightsScreen} options={{ title: "Insights" }} />
-      <AppStack.Screen name="Logistics" component={LogisticsScreen} options={{ title: "Vans" }} />
-      <AppStack.Screen name="Ops" component={OpsScreen} options={{ title: "SMS / Ops" }} />
+      <AppStack.Screen name="Insights" component={InsightsScreen} options={{ title: t("nav.insights") }} />
+      <AppStack.Screen name="Logistics" component={LogisticsScreen} options={{ title: t("nav.logistics") }} />
+      <AppStack.Screen name="Ops" component={OpsScreen} options={{ title: t("nav.ops") }} />
       <AppStack.Screen
         name="Automation"
         component={AutomationScreen}
-        options={{ title: "Shop alerts" }}
+        options={{ title: t("nav.automation") }}
       />
-      <AppStack.Screen name="Chat" component={ChatScreen} options={{ title: "AI helper" }} />
-      <AppStack.Screen name="Billing" component={BillingScreen} options={{ title: "Billing" }} />
-      <AppStack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
+      <AppStack.Screen name="Chat" component={ChatScreen} options={{ title: t("nav.chat") }} />
+      <AppStack.Screen name="Billing" component={BillingScreen} options={{ title: t("nav.billing") }} />
+      <AppStack.Screen name="Settings" component={SettingsScreen} options={{ title: t("nav.settings") }} />
     </AppStack.Navigator>
   );
 }
 
 export function RootNavigation() {
   const { user, loading } = useAuth();
+  const { colors: c, themeId } = useTheme();
 
   if (loading) {
     return (
@@ -161,17 +195,31 @@ export function RootNavigation() {
           flex: 1,
           justifyContent: "center",
           alignItems: "center",
-          backgroundColor: colors.canvas,
+          backgroundColor: c.canvas,
         }}
       >
-        <ActivityIndicator color={colors.accent} />
-        <Text style={[type.footnote, { marginTop: 8 }]}>Loading…</Text>
+        <ActivityIndicator color={c.accent} />
+        <Text style={[type.footnote, { marginTop: 8, color: c.muted }]}>Loading…</Text>
       </View>
     );
   }
 
+  const navTheme = {
+    ...DefaultTheme,
+    dark: themeId === "dark" || themeId === "midnight" || themeId === "graphite",
+    colors: {
+      ...DefaultTheme.colors,
+      primary: c.accent,
+      background: c.canvas,
+      card: c.panelSolid,
+      text: c.ink,
+      border: c.border,
+      notification: c.danger,
+    },
+  };
+
   return (
-    <NavigationContainer>
+    <NavigationContainer theme={navTheme}>
       <RootStack.Navigator key={user ? "app" : "auth"} screenOptions={{ headerShown: false }}>
         {user ? (
           <RootStack.Screen name="App" component={AuthenticatedApp} />

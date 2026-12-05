@@ -109,6 +109,9 @@ class SaleResponse(BaseModel):
     id: UUID
     bill_no: str
     customer_id: UUID | None
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    customer_email: str | None = None
     user_id: UUID
     shift_id: UUID | None
     branch_id: UUID | None
@@ -133,6 +136,8 @@ class ReturnCreate(BaseModel):
     reason: str | None = None
     is_damaged: bool = False
     refund_amount: Decimal | None = Field(default=None, ge=0)
+    # cash | bkash | nagad | bank | credit (credit = cut customer due, no wallet out)
+    refund_method: str | None = Field(default=None, max_length=20)
 
 
 class ReturnResponse(BaseModel):

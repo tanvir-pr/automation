@@ -40,6 +40,7 @@ def _bill_no() -> str:
 _SALE_LOAD = (
     selectinload(Sale.items).selectinload(SaleItem.variant).selectinload(ProductVariant.product),
     selectinload(Sale.payments),
+    selectinload(Sale.customer),
 )
 
 
@@ -88,10 +89,14 @@ def _sale_response(
             points_balance=0,
             points_discount=pts_disc,
         )
+    cust = getattr(sale, "customer", None)
     return SaleResponse(
         id=sale.id,
         bill_no=sale.bill_no,
         customer_id=sale.customer_id,
+        customer_name=getattr(cust, "name", None) if cust is not None else None,
+        customer_phone=getattr(cust, "phone", None) if cust is not None else None,
+        customer_email=getattr(cust, "email", None) if cust is not None else None,
         user_id=sale.user_id,
         shift_id=sale.shift_id,
         branch_id=sale.branch_id,
@@ -376,13 +381,44 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         customer_id=customer.id if customer else None,
     )
 
+    from app.models.shop import Shop
+
+    shop_row = await session.get(Shop, shop_id)
+
+    def _shop_address_line(shop: Shop | None) -> str | None:
+        if shop is None:
+            return None
+        parts = [
+            getattr(shop, "address", None),
+            getattr(shop, "union_name", None),
+            getattr(shop, "upazila", None),
+            getattr(shop, "district", None),
+            getattr(shop, "division", None),
+        ]
+        line = ", ".join(str(p).strip() for p in parts if p and str(p).strip())
+        return line or None
+
     payload = {
         "bill_no": sale.bill_no,
+        "shop_name": getattr(shop_row, "name", None),
+        "shop_phone": getattr(shop_row, "phone", None),
+        "shop_address": _shop_address_line(shop_row),
+        "shop_division": getattr(shop_row, "division", None),
+        "shop_district": getattr(shop_row, "district", None),
+        "shop_upazila": getattr(shop_row, "upazila", None),
+        "shop_union": getattr(shop_row, "union_name", None),
+        "customer_name": (customer.name if customer else data.customer_name) or None,
+        "customer_phone": invoice_phone,
+        "customer_email": invoice_email,
         "subtotal": str(subtotal),
         "bill_discount": str(bill_discount),
         "coupon_code": data.coupon_code,
         "points_discount": str(points_discount),
         "points_redeemed": points_redeemed,
+        "points_earned": points_earned,
+        "points_balance": (
+            int(loyalty_info.points_balance) if loyalty_info is not None else None
+        ),
         "total": str(total),
         "discount": str(bill_discount),
         "public_token": sale.public_token,
@@ -572,7 +608,9 @@ async def reprint_receipt(
     session: AsyncSession, shop_id: UUID, bill_no: str, user: User
 ) -> ReceiptResponse:
     sale = await session.scalar(
-        select(Sale).where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
+        select(Sale)
+        .where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
+        .options(selectinload(Sale.customer), selectinload(Sale.payments), selectinload(Sale.items))
     )
     if sale is None:
         raise NotFoundError("Sale not found")
@@ -583,7 +621,56 @@ async def reprint_receipt(
         .order_by(ReceiptLog.created_at.desc())
         .limit(1)
     )
-    payload = last.payload if last else {"bill_no": sale.bill_no, "total": str(sale.total)}
+    payload: dict = dict(last.payload) if last and isinstance(last.payload, dict) else {
+        "bill_no": sale.bill_no,
+        "total": str(sale.total),
+        "subtotal": str(sale.subtotal),
+        "discount": str(sale.discount),
+        "points_discount": str(getattr(sale, "points_discount", 0) or 0),
+        "points_redeemed": int(getattr(sale, "points_redeemed", 0) or 0),
+        "payments": [
+            {"method": p.method.value if hasattr(p.method, "value") else str(p.method), "amount": str(p.amount)}
+            for p in (sale.payments or [])
+        ],
+        "items": [
+            {
+                "variant_id": str(i.variant_id),
+                "qty": str(i.qty),
+                "unit_price": str(i.unit_price),
+            }
+            for i in (sale.items or [])
+        ],
+    }
+
+    from app.models.shop import Shop
+
+    shop_row = await session.get(Shop, shop_id)
+    cust = sale.customer
+    if shop_row is not None:
+        payload.setdefault("shop_name", shop_row.name)
+        payload.setdefault("shop_phone", shop_row.phone)
+        geo_parts = [
+            shop_row.address,
+            getattr(shop_row, "union_name", None),
+            getattr(shop_row, "upazila", None),
+            getattr(shop_row, "district", None),
+            getattr(shop_row, "division", None),
+        ]
+        geo_line = ", ".join(str(p).strip() for p in geo_parts if p and str(p).strip())
+        if geo_line:
+            payload.setdefault("shop_address", geo_line)
+        payload.setdefault("shop_division", getattr(shop_row, "division", None))
+        payload.setdefault("shop_district", getattr(shop_row, "district", None))
+        payload.setdefault("shop_upazila", getattr(shop_row, "upazila", None))
+        payload.setdefault("shop_union", getattr(shop_row, "union_name", None))
+    if cust is not None:
+        payload.setdefault("customer_name", cust.name)
+        payload.setdefault("customer_phone", cust.phone)
+        payload.setdefault("customer_email", cust.email)
+        payload.setdefault("points_balance", int(cust.loyalty_points or 0))
+    payload.setdefault("points_redeemed", int(getattr(sale, "points_redeemed", 0) or 0))
+    payload.setdefault("points_discount", str(getattr(sale, "points_discount", 0) or 0))
+
     log = ReceiptLog(
         shop_id=shop_id,
         sale_id=sale.id,
@@ -609,7 +696,7 @@ async def create_return(
     sale = await session.scalar(
         select(Sale)
         .where(Sale.bill_no == data.bill_no, Sale.shop_id == shop_id)
-        .options(selectinload(Sale.items))
+        .options(selectinload(Sale.items), selectinload(Sale.payments))
     )
     if sale is None:
         raise NotFoundError("Sale not found")
@@ -625,13 +712,16 @@ async def create_return(
         )
     )
     already_qty = Decimal(already or 0)
-    if data.qty > item.qty - already_qty:
+    remaining = item.qty - already_qty
+    if data.qty > remaining:
         raise BusinessRuleError(
-            f"Cannot return more than sold (remaining {item.qty - already_qty})"
+            f"Cannot return more than sold (remaining {remaining})"
         )
 
     unit_net = item.unit_price - (item.discount / item.qty if item.qty else Decimal("0"))
     refund = data.refund_amount if data.refund_amount is not None else (unit_net * data.qty)
+    if refund < 0:
+        raise BusinessRuleError("Refund cannot be negative")
 
     ret = Return(
         shop_id=shop_id,
@@ -648,7 +738,7 @@ async def create_return(
     session.add(ret)
     await session.flush()
 
-    # Good stock returns to inventory; damaged goods do not.
+    # Good stock returns to inventory; damaged goods do not (already left stock at sale).
     if not data.is_damaged:
         session.add(
             StockMovement(
@@ -663,6 +753,104 @@ async def create_return(
                 branch_id=sale.branch_id,
             )
         )
+    else:
+        # Damaged/must-accept return → record as inventory loss (খরচ/ক্ষতি), no restock.
+        from datetime import date as date_cls
+
+        from app.models.expense import ShopExpense
+        from app.models.product import Batch
+
+        unit_cost = Decimal("0")
+        if item.batch_id:
+            batch = await session.get(Batch, item.batch_id)
+            if batch is not None:
+                unit_cost = Decimal(batch.cost_price or 0)
+        loss_amount = (unit_cost * data.qty).quantize(Decimal("0.01"))
+        if loss_amount <= 0:
+            # Fallback to refund/net sell if cost unknown — still show in খরচ.
+            loss_amount = refund.quantize(Decimal("0.01")) if refund > 0 else Decimal("0.01")
+        variant = await session.scalar(
+            select(ProductVariant)
+            .where(ProductVariant.id == item.variant_id)
+            .options(selectinload(ProductVariant.product))
+        )
+        pname = (
+            f"{variant.product.name} · {variant.name}"
+            if variant and variant.product
+            else str(item.variant_id)[:8]
+        )
+        session.add(
+            ShopExpense(
+                shop_id=shop_id,
+                category="inventory_loss",
+                title=f"রিটার্ন নষ্ট · {sale.bill_no} · {pname}"[:200],
+                amount=loss_amount,
+                expense_date=date_cls.today(),
+                payment_method=None,
+                note=(data.reason or "damaged return").strip() or None,
+                reason="damaged",
+                variant_id=item.variant_id,
+                qty=data.qty,
+                unit_cost=unit_cost if unit_cost > 0 else (refund / data.qty if data.qty else None),
+                created_by=user.id,
+            )
+        )
+
+    # Refund money or cut customer due ("price minus").
+    if refund > 0:
+        from app.modules.money.service import apply_delta
+
+        raw_method = (data.refund_method or "").strip().lower()
+        sale_methods = [
+            p.method
+            for p in (sale.payments or [])
+            if getattr(p, "payment_type", None) == PaymentType.sale
+            or getattr(p, "payment_type", None) is None
+        ]
+        # Prefer explicit method; else first non-credit sale method; else cash.
+        chosen: PaymentMethod | None = None
+        if raw_method:
+            try:
+                chosen = PaymentMethod(raw_method)
+            except ValueError as exc:
+                raise BusinessRuleError(f"Invalid refund_method: {raw_method}") from exc
+        else:
+            for m in sale_methods:
+                if m != PaymentMethod.credit:
+                    chosen = m
+                    break
+            if chosen is None and sale_methods:
+                chosen = PaymentMethod.credit
+            if chosen is None:
+                chosen = PaymentMethod.cash
+
+        if chosen == PaymentMethod.credit:
+            if not sale.customer_id:
+                raise BusinessRuleError("Credit refund needs a customer on the bill")
+            # Reduce খাতা due (counts as collection / due cut — no wallet out).
+            session.add(
+                Payment(
+                    shop_id=shop_id,
+                    payment_type=PaymentType.customer_collection,
+                    customer_id=sale.customer_id,
+                    sale_id=sale.id,
+                    method=PaymentMethod.cash,
+                    amount=refund,
+                    user_id=user.id,
+                    note=f"রিটার্ন · বাকি সমন্বয় {sale.bill_no}",
+                )
+            )
+        else:
+            await apply_delta(
+                session,
+                shop_id,
+                method=chosen,
+                delta=-refund,
+                ref_type="sale_return",
+                ref_id=ret.id,
+                note=f"রিটার্ন রিফান্ড {sale.bill_no}",
+                user_id=user.id,
+            )
 
     await session.commit()
     await session.refresh(ret)

@@ -26,6 +26,10 @@ type AuthState = {
     password: string;
     phone?: string;
     address?: string;
+    division?: string;
+    district?: string;
+    upazila?: string;
+    union_name?: string;
     business_type?: string;
   }) => Promise<void>;
   logout: () => void;

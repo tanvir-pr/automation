@@ -1260,8 +1260,26 @@ export default function PosPage() {
               />
             ) : null}
             <p className="text-center text-base font-bold">{user?.shop?.name || "Dokan POS"}</p>
-            {user?.shop?.address ? (
-              <p className="text-center text-[10px] text-[var(--muted)]">{user.shop.address}</p>
+            {[
+              user?.shop?.address,
+              user?.shop?.union_name,
+              user?.shop?.upazila,
+              user?.shop?.district,
+              user?.shop?.division,
+            ]
+              .filter(Boolean)
+              .join(", ") ? (
+              <p className="text-center text-[10px] text-[var(--muted)]">
+                {[
+                  user?.shop?.address,
+                  user?.shop?.union_name,
+                  user?.shop?.upazila,
+                  user?.shop?.district,
+                  user?.shop?.division,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
             ) : null}
             {user?.shop?.phone ? (
               <p className="text-center text-[10px] text-[var(--muted)]">{user.shop.phone}</p>
@@ -1270,6 +1288,17 @@ export default function PosPage() {
             <p className="text-center text-xs text-[var(--muted)]">
               {new Date(lastSale.created_at).toLocaleString()}
             </p>
+            {lastSale.customer_name || lastSale.customer_phone ? (
+              <div className="py-1 text-center text-xs">
+                <p className="font-medium">{lastSale.customer_name || (bn ? "কাস্টমার" : "Customer")}</p>
+                {lastSale.customer_phone ? (
+                  <p className="text-[var(--muted)]">{lastSale.customer_phone}</p>
+                ) : null}
+                {lastSale.customer_email ? (
+                  <p className="text-[10px] text-[var(--muted)]">{lastSale.customer_email}</p>
+                ) : null}
+              </div>
+            ) : null}
             <hr className="border-dashed border-[var(--line)]" />
             <ul className="space-y-1 py-1">
               {lastCartSnapshot.map((line) => (
@@ -1309,6 +1338,26 @@ export default function PosPage() {
                 <span>{bn ? "মোট" : "Total"}</span>
                 <span className="tabular-nums">{money(lastSale.total)}</span>
               </div>
+              {lastSale.loyalty ? (
+                <div className="space-y-0.5 border-t border-dashed border-[var(--line)] pt-1 text-[10px] text-[var(--muted)]">
+                  {lastSale.loyalty.points_earned ? (
+                    <div className="flex justify-between">
+                      <span>{bn ? "অর্জিত পয়েন্ট" : "Points earned"}</span>
+                      <span>{lastSale.loyalty.points_earned}</span>
+                    </div>
+                  ) : null}
+                  {lastSale.loyalty.points_redeemed ? (
+                    <div className="flex justify-between">
+                      <span>{bn ? "ব্যবহৃত পয়েন্ট" : "Points used"}</span>
+                      <span>{lastSale.loyalty.points_redeemed}</span>
+                    </div>
+                  ) : null}
+                  <div className="flex justify-between">
+                    <span>{bn ? "পয়েন্ট ব্যালেন্স" : "Points balance"}</span>
+                    <span>{lastSale.loyalty.points_balance}</span>
+                  </div>
+                </div>
+              ) : null}
             </div>
             {lastSale.payments?.length ? (
               <>

@@ -188,7 +188,7 @@ const GROUPS: { en: string; bn: string; items: NavItem[] }[] = [
     en: "Stock",
     bn: "স্টক",
     items: [
-      { href: "/products", en: "Products", bn: "পণ্য", icon: "products" },
+      { href: "/products", en: "Products · Add", bn: "পণ্য · যোগ", icon: "products" },
       { href: "/labels", en: "Barcode labels", bn: "বারকোড লেবেল", icon: "labels" },
       { href: "/purchases", en: "Purchases", bn: "কেনা", icon: "purchases" },
       { href: "/suppliers", en: "Suppliers", bn: "সাপ্লায়ার", icon: "suppliers" },
@@ -329,7 +329,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
 
   const nav = (
     <>
-      <div className="border-b border-[var(--sidebar-border)] px-4 py-4">
+      <div className="shrink-0 border-b border-[var(--sidebar-border)] px-4 py-4">
         <Link href="/dashboard" className="flex items-center gap-2.5">
           {user.shop?.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -367,7 +367,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
+      <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 py-3">
         {groups.map((group) => (
           <div key={group.en}>
             <p className="shell-section-label mb-1.5 px-2 text-[0.68rem] font-bold uppercase tracking-wider">
@@ -391,7 +391,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
         ))}
       </nav>
 
-      <div className="border-t border-[var(--sidebar-border)] p-3">
+      <div className="shrink-0 border-t border-[var(--sidebar-border)] p-3">
         <button className="btn btn-ghost w-full" onClick={logout} type="button">
           {t("nav.signOut")}
         </button>
@@ -415,8 +415,10 @@ export function PortalShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[248px_1fr]">
-      <aside className="shell-aside hidden flex-col md:flex">{nav}</aside>
+    <div className="min-h-screen md:grid md:h-dvh md:grid-cols-[248px_1fr] md:overflow-hidden">
+      <aside className="shell-aside hidden md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:overflow-hidden">
+        {nav}
+      </aside>
 
       {mobileOpen ? (
         <div className="fixed inset-0 z-40 md:hidden">
@@ -426,13 +428,13 @@ export function PortalShell({ children }: { children: ReactNode }) {
             aria-label="Close menu"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="shell-aside-mobile relative z-10 flex h-full w-[min(86vw,280px)] flex-col">
+          <aside className="shell-aside-mobile relative z-10 flex h-full w-[min(86vw,280px)] flex-col overflow-hidden">
             {nav}
           </aside>
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-col has-mobile-dock">
+      <div className="flex min-h-0 min-w-0 flex-col has-mobile-dock md:h-dvh md:overflow-y-auto">
         <div className="shell-topbar flex items-center justify-between gap-3 px-3 py-2.5 md:hidden">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMobileOpen(true)}>
             <span className="nav-icon">{ICONS.menu}</span>

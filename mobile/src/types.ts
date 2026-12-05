@@ -12,6 +12,10 @@ export type User = {
     business_type?: string;
     phone?: string | null;
     address?: string | null;
+    division?: string | null;
+    district?: string | null;
+    upazila?: string | null;
+    union_name?: string | null;
     logo_url?: string | null;
   } | null;
 };
@@ -44,11 +48,29 @@ export type Sale = {
   total: string;
   subtotal?: string;
   discount?: string;
+  points_discount?: string;
+  points_redeemed?: number;
   created_at?: string;
   customer_name?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
   payment_status?: string;
   payments?: { id: string; method: string; amount: string; txn_id?: string | null }[];
-  items?: { id: string; variant_id: string; qty: string; unit_price: string }[];
+  items?: {
+    id: string;
+    variant_id: string;
+    qty: string;
+    unit_price: string;
+    discount?: string;
+    product_name?: string | null;
+    variant_name?: string | null;
+  }[];
+  loyalty?: {
+    points_redeemed: number;
+    points_earned: number;
+    points_balance: number;
+    points_discount: string;
+  } | null;
 };
 
 export type SalesSummary = {
@@ -62,6 +84,64 @@ export type SalesSummary = {
   nagad?: string;
   bank?: string;
   credit?: string;
+};
+
+export type InsightsAnalytics = {
+  from_date: string;
+  to_date: string;
+  grain: string;
+  bestsellers: {
+    variant_id: string;
+    product_name: string;
+    variant_name: string;
+    category: string;
+    qty_sold: string;
+    revenue: string;
+    est_profit: string;
+  }[];
+  by_category: {
+    category: string;
+    qty_sold: string;
+    revenue: string;
+    est_profit: string;
+    share_pct: string;
+  }[];
+  trend: {
+    period: string;
+    sales: string;
+    profit: string;
+    bill_count: number;
+    purchases: string;
+    costs: string;
+  }[];
+  by_weekday: {
+    weekday: number;
+    label: string;
+    sales: string;
+    bill_count: number;
+  }[];
+  payment_mix: { name: string; amount: string }[];
+  invest_vs_profit: {
+    stock_at_cost: string;
+    stock_at_sell: string;
+    purchases_in_period: string;
+    sales: string;
+    gross_profit: string;
+    operating_costs: string;
+    inventory_loss: string;
+    returns_refund: string;
+    net_profit: string;
+    gross_margin_pct: string;
+    roi_on_stock_pct: string;
+    roi_on_purchases_pct: string;
+  };
+  returns: {
+    return_count: number;
+    qty_returned: string;
+    refund_amount: string;
+    damaged_count: number;
+    damaged_refund: string;
+  };
 };
 
 export type LowStockItem = {

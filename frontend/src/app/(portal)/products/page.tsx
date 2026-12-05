@@ -339,6 +339,40 @@ export default function ProductsPage() {
       <PageHeader
         title={bn ? profile.productLabelBn : profile.productLabelEn}
         subtitle={bn ? form.tipBn : form.tipEn}
+        actions={
+          canEdit ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setMode("manual");
+                  setError("");
+                  setMsg("");
+                }}
+              >
+                {bn ? "+ পণ্য যোগ" : "+ Add product"}
+              </button>
+              {form.photoHelpful ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setMode("photo");
+                    setError("");
+                    setMsg("");
+                  }}
+                >
+                  {bn ? "ছবি দিয়ে যোগ" : "Add by photo"}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--muted)]">
+              {bn ? "পণ্য যোগ করতে অ্যাডমিন/ম্যানেজার লাগবে" : "Admin/manager can add products"}
+            </p>
+          )
+        }
       />
 
       <div
@@ -354,7 +388,18 @@ export default function ProductsPage() {
       </div>
 
       {mode === "list" ? (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {canEdit ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setMode("manual")}
+            >
+              {bn ? "+ নতুন পণ্য" : "+ New product"}
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -394,7 +439,7 @@ export default function ProductsPage() {
       ) : null}
 
       {canEdit ? (
-        <div className="seg">
+        <div className="seg" role="tablist" aria-label={bn ? "পণ্য মোড" : "Product mode"}>
           <button type="button" className="seg-btn" data-active={mode === "list"} onClick={() => setMode("list")}>
             {bn ? "তালিকা" : "List"}
           </button>
@@ -404,7 +449,7 @@ export default function ProductsPage() {
             data-active={mode === "manual"}
             onClick={() => setMode("manual")}
           >
-            {bn ? "ম্যানুয়াল অ্যাড" : "Add manually"}
+            {bn ? "পণ্য যোগ" : "Add product"}
           </button>
           {form.photoHelpful ? (
             <button
@@ -413,7 +458,7 @@ export default function ProductsPage() {
               data-active={mode === "photo"}
               onClick={() => setMode("photo")}
             >
-              {bn ? "ছবি দিয়ে অ্যাড" : "Add by photo"}
+              {bn ? "ছবি দিয়ে যোগ" : "Add by photo"}
             </button>
           ) : null}
         </div>
@@ -1013,11 +1058,22 @@ export default function ProductsPage() {
                           (showDealerCol ? 1 : 0) +
                           (canEdit ? 1 : 0)
                         }
-                        className="py-8 text-center text-sm text-[var(--muted)]"
+                        className="py-10 text-center"
                       >
-                        {bn
-                          ? `${profile.productLabelBn} নেই — ম্যানুয়াল অ্যাড দিয়ে শুরু করুন`
-                          : `No ${profile.productLabelEn} yet — start with Add manually`}
+                        <p className="text-sm text-[var(--muted)]">
+                          {bn
+                            ? `${profile.productLabelBn} এখনো নেই`
+                            : `No ${profile.productLabelEn} yet`}
+                        </p>
+                        {canEdit ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary mt-3"
+                            onClick={() => setMode("manual")}
+                          >
+                            {bn ? "+ প্রথম পণ্য যোগ করুন" : "+ Add your first product"}
+                          </button>
+                        ) : null}
                       </td>
                     </tr>
                   ) : null}

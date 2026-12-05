@@ -3,8 +3,9 @@ import { StatusBar } from "expo-status-bar";
 import { LogBox, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "./src/auth";
+import { LanguageProvider } from "./src/i18n";
 import { RootNavigation } from "./src/navigation";
-import { colors } from "./src/theme";
+import { ThemeProvider, colors, useTheme } from "./src/theme";
 
 LogBox.ignoreLogs(["SafeAreaView has been deprecated"]);
 
@@ -39,17 +40,30 @@ function BootBanner() {
   return null;
 }
 
+function ThemedAppShell() {
+  const { colors: c } = useTheme();
+  return (
+    <>
+      <StatusBar style={c.statusBar === "light" ? "light" : "dark"} />
+      <BootBanner />
+      <View style={[styles.root, { backgroundColor: c.canvas }]}>
+        <RootNavigation />
+      </View>
+    </>
+  );
+}
+
 export default function App() {
   return (
     <SafeAreaProvider>
       <ErrorBoundary>
-        <AuthProvider>
-          <StatusBar style="dark" />
-          <BootBanner />
-          <View style={styles.root}>
-            <RootNavigation />
-          </View>
-        </AuthProvider>
+        <ThemeProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              <ThemedAppShell />
+            </AuthProvider>
+          </LanguageProvider>
+        </ThemeProvider>
       </ErrorBoundary>
     </SafeAreaProvider>
   );

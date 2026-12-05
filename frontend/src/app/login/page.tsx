@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import { ThemeSwitch } from "@/lib/theme";
+import { BdAddressFields } from "@/components/BdAddressFields";
 import { Alert } from "@/components/ui";
 import {
   BUSINESS_TYPE_LIST,
@@ -30,6 +31,10 @@ export default function LoginPage() {
   const [ownerName, setOwnerName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [division, setDivision] = useState("");
+  const [district, setDistrict] = useState("");
+  const [upazila, setUpazila] = useState("");
+  const [unionName, setUnionName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -84,6 +89,10 @@ export default function LoginPage() {
         password,
         phone: phone.trim(),
         address: address.trim() || undefined,
+        division: division.trim() || undefined,
+        district: district.trim() || undefined,
+        upazila: upazila.trim() || undefined,
+        union_name: unionName.trim() || undefined,
         business_type: businessType,
       });
     } catch (err) {
@@ -282,15 +291,28 @@ export default function LoginPage() {
                 />
               </label>
 
-              <label className="field-label">
-                {bn ? "ঠিকানা" : "Address"}
-                <textarea
-                  className="field mt-1.5 min-h-[4.5rem] resize-y"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder={bn ? "দোকানের ঠিকানা (রসিদে দেখাবে)" : "Shop address (shows on receipt)"}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  {bn ? "ঠিকানা (রসিদে দেখাবে)" : "Address (shows on receipt)"}
+                </p>
+                <BdAddressFields
+                  bn={bn}
+                  value={{
+                    division,
+                    district,
+                    upazila,
+                    union_name: unionName,
+                    address,
+                  }}
+                  onChange={(next) => {
+                    setDivision(next.division);
+                    setDistrict(next.district);
+                    setUpazila(next.upazila);
+                    setUnionName(next.union_name || "");
+                    setAddress(next.address);
+                  }}
                 />
-              </label>
+              </div>
 
               <label className="field-label">
                 {bn ? "পাসওয়ার্ড *" : "Password *"}

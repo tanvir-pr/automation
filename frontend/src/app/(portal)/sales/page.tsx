@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, money, todayISO } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import type { Sale } from "@/lib/types";
 
 export default function SalesPage() {
+  const { user } = useAuth();
   const { t, lang } = useI18n();
   const bn = lang === "bn";
   const [sales, setSales] = useState<Sale[]>([]);
@@ -245,6 +247,24 @@ export default function SalesPage() {
                 <div className="border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2.5">
                   <p className="font-medium">{selected.bill_no}</p>
                   <p className="stat-value mt-1 text-xl">{money(selected.total)}</p>
+                  {selected.customer_name || selected.customer_phone ? (
+                    <p className="mt-2 text-xs text-[var(--muted)]">
+                      {bn ? "কাস্টমার" : "Customer"}:{" "}
+                      {[selected.customer_name, selected.customer_phone].filter(Boolean).join(" · ")}
+                    </p>
+                  ) : null}
+                  {selected.loyalty ? (
+                    <p className="mt-1 text-xs text-[var(--muted)]">
+                      {bn ? "পয়েন্ট" : "Points"}:{" "}
+                      {bn ? "ব্যালেন্স" : "balance"} {selected.loyalty.points_balance}
+                      {selected.loyalty.points_earned
+                        ? ` · +${selected.loyalty.points_earned}`
+                        : ""}
+                      {selected.loyalty.points_redeemed
+                        ? ` · −${selected.loyalty.points_redeemed}`
+                        : ""}
+                    </p>
+                  ) : null}
                 </div>
                 <ul className="space-y-1">
                   {selected.items.map((item) => (
@@ -351,16 +371,72 @@ export default function SalesPage() {
 
       {selected ? (
         <section className="print-receipt panel p-5" aria-label="Printable invoice">
-          <p className="text-lg font-bold">Dokan POS</p>
+          <p className="text-lg font-bold">
+            {(receipt?.shop_name as string | undefined) || user?.shop?.name || "Dokan POS"}
+          </p>
+          {(receipt?.shop_address as string | undefined) ||
+          [
+            user?.shop?.address,
+            user?.shop?.union_name,
+            user?.shop?.upazila,
+            user?.shop?.district,
+            user?.shop?.division,
+          ]
+            .filter(Boolean)
+            .join(", ") ? (
+            <p className="text-xs text-[var(--muted)]">
+              {String(
+                receipt?.shop_address ||
+                  [
+                    user?.shop?.address,
+                    user?.shop?.union_name,
+                    user?.shop?.upazila,
+                    user?.shop?.district,
+                    user?.shop?.division,
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+              )}
+            </p>
+          ) : null}
+          {(receipt?.shop_phone as string | undefined) || user?.shop?.phone ? (
+            <p className="text-xs text-[var(--muted)]">
+              {String(receipt?.shop_phone || user?.shop?.phone)}
+            </p>
+          ) : null}
           <p>
             <strong>{selected.bill_no}</strong>
           </p>
           <p className="text-sm text-[var(--muted)]">{new Date(selected.created_at).toLocaleString()}</p>
+          {(selected.customer_name ||
+            selected.customer_phone ||
+            (receipt?.customer_name as string | undefined) ||
+            (receipt?.customer_phone as string | undefined)) ? (
+            <div className="mt-2 rounded-[10px] border border-dashed border-[var(--line)] px-3 py-2 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                {bn ? "কাস্টমার" : "Customer"}
+              </p>
+              <p className="font-medium">
+                {selected.customer_name || String(receipt?.customer_name || "—")}
+              </p>
+              {(selected.customer_phone || receipt?.customer_phone) ? (
+                <p className="text-xs text-[var(--muted)]">
+                  {selected.customer_phone || String(receipt?.customer_phone)}
+                </p>
+              ) : null}
+              {(selected.customer_email || receipt?.customer_email) ? (
+                <p className="text-xs text-[var(--muted)]">
+                  {selected.customer_email || String(receipt?.customer_email)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <ul className="mt-3 divide-y divide-[var(--line)] border-y border-[var(--line)] py-2 text-sm">
             {selected.items.map((item) => (
               <li key={item.id} className="flex justify-between gap-3 py-1.5">
                 <span>
-                  {item.qty} × {money(item.unit_price)}
+                  {item.product_name || item.variant_name || item.variant_id.slice(0, 8)} · {item.qty} ×{" "}
+                  {money(item.unit_price)}
                 </span>
                 <span className="tabular-nums">
                   {money(Number(item.qty) * Number(item.unit_price) - Number(item.discount))}
@@ -392,6 +468,28 @@ export default function SalesPage() {
               <span>{bn ? "পরিশোধযোগ্য" : "Payable"}</span>
               <span className="tabular-nums">{money(selected.total)}</span>
             </div>
+            {(selected.loyalty ||
+              receipt?.points_balance != null ||
+              receipt?.points_earned != null) ? (
+              <div className="mt-2 space-y-0.5 border-t border-dashed border-[var(--line)] pt-2 text-xs text-[var(--muted)]">
+                {selected.loyalty?.points_earned || receipt?.points_earned ? (
+                  <div className="flex justify-between">
+                    <span>{bn ? "অর্জিত পয়েন্ট" : "Points earned"}</span>
+                    <span>
+                      {selected.loyalty?.points_earned ?? Number(receipt?.points_earned || 0)}
+                    </span>
+                  </div>
+                ) : null}
+                {(selected.loyalty?.points_balance != null || receipt?.points_balance != null) ? (
+                  <div className="flex justify-between">
+                    <span>{bn ? "পয়েন্ট ব্যালেন্স" : "Points balance"}</span>
+                    <span>
+                      {selected.loyalty?.points_balance ?? Number(receipt?.points_balance || 0)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}

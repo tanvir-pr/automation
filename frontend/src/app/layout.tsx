@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "POS, stock, dues, and AI helper for stationery and general stores",
 };
 
-const THEME_BOOT = `(function(){try{var t=localStorage.getItem("dokan_theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);var l=localStorage.getItem("dokan_lang");if(l==="en"||l==="bn")document.documentElement.lang=l==="bn"?"bn":"en";}catch(e){}})();`;
+const THEME_BOOT = `(function(){try{var ok=["light","dark","ocean","sunset","forest","midnight","slate","rose","amber","graphite"];var t=localStorage.getItem("dokan_theme");if(ok.indexOf(t)>=0)document.documentElement.setAttribute("data-theme",t);var l=localStorage.getItem("dokan_lang");if(l==="en"||l==="bn")document.documentElement.lang=l==="bn"?"bn":"en";}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

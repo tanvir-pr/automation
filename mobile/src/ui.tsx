@@ -11,14 +11,15 @@ import {
   type ViewStyle,
 } from "react-native";
 import { BlurView } from "expo-blur";
-import { colors, glassStyle, radius, shadow, space, type } from "./theme";
+import { colors, glassStyle, radius, shadow, space, type, useTheme } from "./theme";
 
 export function Atmosphere() {
+  const { colors: c } = useTheme();
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={[styles.blob, styles.blobA]} />
-      <View style={[styles.blob, styles.blobB]} />
-      <View style={[styles.blob, styles.blobC]} />
+      <View style={[styles.blob, styles.blobA, { backgroundColor: c.blobA }]} />
+      <View style={[styles.blob, styles.blobB, { backgroundColor: c.blobB }]} />
+      <View style={[styles.blob, styles.blobC, { backgroundColor: c.blobC }]} />
     </View>
   );
 }
@@ -32,12 +33,21 @@ export function Glass({
   style?: StyleProp<ViewStyle>;
   intensity?: number;
 }) {
+  const { colors: c, themeId } = useTheme();
   return (
     <BlurView
       intensity={intensity}
-      tint="systemUltraThinMaterialLight"
+      tint={
+        themeId === "dark" || themeId === "midnight" || themeId === "graphite"
+          ? "systemUltraThinMaterialDark"
+          : "systemUltraThinMaterialLight"
+      }
       experimentalBlurMethod="dimezisBlurView"
-      style={[glassStyle, { borderRadius: radius.lg }, style]}
+      style={[
+        glassStyle,
+        { borderRadius: radius.lg, backgroundColor: c.panel },
+        style,
+      ]}
     >
       {children}
     </BlurView>
@@ -57,11 +67,12 @@ export function Screen({
   scroll?: boolean;
   right?: React.ReactNode;
 }) {
+  const { colors: c } = useTheme();
   const body = (
     <>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          {subtitle ? <Text style={type.subhead}>{subtitle}</Text> : null}
+          {subtitle ? <Text style={[type.subhead, { color: c.muted }]}>{subtitle}</Text> : null}
         </View>
         {right}
       </View>
@@ -70,7 +81,7 @@ export function Screen({
   );
   if (scroll) {
     return (
-      <View style={styles.root}>
+      <View style={[styles.root, { backgroundColor: c.canvas }]}>
         <Atmosphere />
         <ScrollView
           style={{ flex: 1 }}
@@ -83,7 +94,7 @@ export function Screen({
     );
   }
   return (
-    <View style={[styles.root, styles.pad]}>
+    <View style={[styles.root, styles.pad, { backgroundColor: c.canvas }]}>
       <Atmosphere />
       {body}
     </View>
@@ -113,22 +124,22 @@ export function Btn({
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const { colors: c } = useTheme();
   const bg =
     tone === "primary"
-      ? colors.accent
+      ? c.accent
       : tone === "danger"
-        ? colors.danger
+        ? c.danger
         : tone === "soft"
-          ? colors.accentSoft
+          ? c.accentSoft
           : "transparent";
-  const fg =
-    tone === "ghost" ? colors.ink : tone === "soft" ? colors.accent : colors.accentText;
+  const fg = tone === "ghost" ? c.ink : tone === "soft" ? c.accent : c.accentText;
   const inner = (
     <Pressable
       style={({ pressed }) => [
         styles.btn,
         compact ? styles.btnCompact : null,
-        { backgroundColor: bg, borderColor: colors.glassBorder },
+        { backgroundColor: bg, borderColor: c.glassBorder },
         tone === "ghost" ? { borderWidth: 1, backgroundColor: "rgba(255,255,255,0.35)" } : null,
         tone === "primary" ? shadow.btn : null,
         pressed ? { opacity: 0.88, transform: [{ scale: 0.985 }] } : null,
@@ -156,25 +167,27 @@ export function Btn({
 }
 
 export function Field(props: TextInputProps) {
+  const { colors: c } = useTheme();
   return (
     <TextInput
       {...props}
-      placeholderTextColor={colors.muted}
-      style={[styles.input, props.style]}
+      placeholderTextColor={c.muted}
+      style={[styles.input, { backgroundColor: c.panelSolid, color: c.ink }, props.style]}
     />
   );
 }
 
 export function Msg({ text, tone = "err" }: { text: string; tone?: "err" | "ok" }) {
+  const { colors: c } = useTheme();
   if (!text) return null;
   return (
     <View
       style={[
         styles.msg,
-        { backgroundColor: tone === "ok" ? colors.okSoft : colors.dangerSoft },
+        { backgroundColor: tone === "ok" ? c.okSoft : c.dangerSoft },
       ]}
     >
-      <Text style={{ color: tone === "ok" ? colors.ok : colors.danger, fontWeight: "600" }}>
+      <Text style={{ color: tone === "ok" ? c.ok : c.danger, fontWeight: "600" }}>
         {text}
       </Text>
     </View>
@@ -203,6 +216,7 @@ export function LinkRow({
   onPress: () => void;
   grouped?: boolean;
 }) {
+  const { colors: c } = useTheme();
   return (
     <Pressable
       style={({ pressed }) => [
@@ -212,10 +226,12 @@ export function LinkRow({
       onPress={onPress}
     >
       <View style={{ flex: 1 }}>
-        <Text style={type.headline}>{title}</Text>
-        {subtitle ? <Text style={[type.footnote, { marginTop: 2 }]}>{subtitle}</Text> : null}
+        <Text style={[type.headline, { color: c.ink }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[type.footnote, { marginTop: 2, color: c.muted }]}>{subtitle}</Text>
+        ) : null}
       </View>
-      <Text style={{ color: colors.muted, fontSize: 20, fontWeight: "400" }}>›</Text>
+      <Text style={{ color: c.muted, fontSize: 20, fontWeight: "400" }}>›</Text>
     </Pressable>
   );
 }
@@ -229,13 +245,19 @@ export function Chip({
   active?: boolean;
   onPress: () => void;
 }) {
+  const { colors: c } = useTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, active ? styles.chipOn : null]}
+      style={[
+        styles.chip,
+        { backgroundColor: active ? c.chipOn : c.panelSolid },
+      ]}
       accessibilityRole="button"
     >
-      <Text style={[styles.chipText, active ? styles.chipTextOn : null]}>{label}</Text>
+      <Text style={{ color: active ? c.chipOnText : c.ink, fontWeight: "600", fontSize: 13 }}>
+        {label}
+      </Text>
     </Pressable>
   );
 }

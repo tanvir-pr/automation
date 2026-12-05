@@ -150,6 +150,10 @@ export type ShopBrief = {
   business_type?: BusinessType | string;
   phone?: string | null;
   address?: string | null;
+  division?: string | null;
+  district?: string | null;
+  upazila?: string | null;
+  union_name?: string | null;
   logo_url?: string | null;
 };
 
@@ -185,6 +189,81 @@ export type SalesSummary = {
     points_redeemed?: number;
     bill_discount?: string;
   }[];
+};
+
+export type BestsellerItem = {
+  variant_id: string;
+  product_name: string;
+  variant_name: string;
+  category: string;
+  qty_sold: string;
+  revenue: string;
+  est_profit: string;
+};
+
+export type CategorySalesItem = {
+  category: string;
+  qty_sold: string;
+  revenue: string;
+  est_profit: string;
+  share_pct: string;
+};
+
+export type TrendPoint = {
+  period: string;
+  sales: string;
+  profit: string;
+  bill_count: number;
+  purchases: string;
+  costs: string;
+};
+
+export type WeekdayPoint = {
+  weekday: number;
+  label: string;
+  sales: string;
+  bill_count: number;
+};
+
+export type NamedAmount = {
+  name: string;
+  amount: string;
+};
+
+export type ReturnsSummary = {
+  return_count: number;
+  qty_returned: string;
+  refund_amount: string;
+  damaged_count: number;
+  damaged_refund: string;
+};
+
+export type InvestVsProfit = {
+  stock_at_cost: string;
+  stock_at_sell: string;
+  purchases_in_period: string;
+  sales: string;
+  gross_profit: string;
+  operating_costs: string;
+  inventory_loss: string;
+  returns_refund: string;
+  net_profit: string;
+  gross_margin_pct: string;
+  roi_on_stock_pct: string;
+  roi_on_purchases_pct: string;
+};
+
+export type InsightsAnalytics = {
+  from_date: string;
+  to_date: string;
+  grain: string;
+  bestsellers: BestsellerItem[];
+  by_category: CategorySalesItem[];
+  trend: TrendPoint[];
+  by_weekday: WeekdayPoint[];
+  payment_mix: NamedAmount[];
+  invest_vs_profit: InvestVsProfit;
+  returns: ReturnsSummary;
 };
 
 export type LowStockItem = {
@@ -233,6 +312,9 @@ export type Customer = {
   phone: string;
   email: string;
   area: string | null;
+  division?: string | null;
+  district?: string | null;
+  upazila?: string | null;
   credit_limit: string;
   offer_opt_in: boolean;
   loyalty_points: number;
@@ -346,6 +428,9 @@ export type Sale = {
   id: string;
   bill_no: string;
   customer_id: string | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
   user_id: string;
   shift_id?: string | null;
   subtotal: string;

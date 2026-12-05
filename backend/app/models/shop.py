@@ -48,6 +48,10 @@ class Shop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     billing_email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))
     address: Mapped[str | None] = mapped_column(Text)
+    division: Mapped[str | None] = mapped_column(String(80))
+    district: Mapped[str | None] = mapped_column(String(80))
+    upazila: Mapped[str | None] = mapped_column(String(80))
+    union_name: Mapped[str | None] = mapped_column(String(120))
     logo_url: Mapped[str | None] = mapped_column(Text)
 
     users = relationship("User", back_populates="shop")

@@ -11,6 +11,9 @@ class CustomerCreate(BaseModel):
     phone: str = Field(min_length=5, max_length=30)
     email: str = Field(min_length=3, max_length=255)
     area: str | None = Field(default=None, max_length=120)
+    division: str | None = Field(default=None, max_length=80)
+    district: str | None = Field(default=None, max_length=80)
+    upazila: str | None = Field(default=None, max_length=80)
     credit_limit: Decimal = Field(default=Decimal("0"), ge=0)
     opening_due: Decimal = Field(
         default=Decimal("0"),
@@ -35,6 +38,9 @@ class CustomerUpdate(BaseModel):
     phone: str | None = Field(default=None, min_length=5, max_length=30)
     email: str | None = Field(default=None, min_length=3, max_length=255)
     area: str | None = Field(default=None, max_length=120)
+    division: str | None = Field(default=None, max_length=80)
+    district: str | None = Field(default=None, max_length=80)
+    upazila: str | None = Field(default=None, max_length=80)
     credit_limit: Decimal | None = Field(default=None, ge=0)
     offer_opt_in: bool | None = None
 
@@ -57,6 +63,9 @@ class CustomerResponse(BaseModel):
     phone: str
     email: str
     area: str | None
+    division: str | None = None
+    district: str | None = None
+    upazila: str | None = None
     credit_limit: Decimal
     offer_opt_in: bool
     loyalty_points: int = 0

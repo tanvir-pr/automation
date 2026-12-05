@@ -89,6 +89,10 @@ async def signup_shop(session: AsyncSession, data: SignupShopRequest) -> TokenRe
         billing_email=email,
         phone=(data.phone or "").strip() or None,
         address=(data.address or "").strip() or None,
+        division=(data.division or "").strip() or None,
+        district=(data.district or "").strip() or None,
+        upazila=(data.upazila or "").strip() or None,
+        union_name=(data.union_name or "").strip() or None,
         plan_id=basic.id if basic else None,
     )
     owner = User(
@@ -299,6 +303,14 @@ async def update_shop_profile(
         shop.phone = data.phone.strip() or None
     if data.address is not None:
         shop.address = data.address.strip() or None
+    if data.division is not None:
+        shop.division = data.division.strip() or None
+    if data.district is not None:
+        shop.district = data.district.strip() or None
+    if data.upazila is not None:
+        shop.upazila = data.upazila.strip() or None
+    if data.union_name is not None:
+        shop.union_name = data.union_name.strip() or None
     if data.clear_logo:
         shop.logo_url = None
     elif data.logo_url is not None and data.logo_url.strip():
