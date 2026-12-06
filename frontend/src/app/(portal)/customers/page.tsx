@@ -3,8 +3,15 @@
 import { useEffect, useState } from "react";
 import { api, money } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { waLink } from "@/lib/wa";
+import { SectionTip } from "@/components/SectionTip";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
-import type { Customer, CustomerHistoryItem } from "@/lib/types";
+import type { Customer, CustomerHistoryItem, PartyLedgerEntry } from "@/lib/types";
+
+function waDueLink(phone: string, name: string, due: string | number) {
+  const text = `প্রিয় ${name}, আপনার বাকি টাকা ৳${money(due)}। অনুগ্রহ করে পরিশোধ করুন। — Dokan`;
+  return waLink(phone, text);
+}
 
 export default function CustomersPage() {
   const { t, lang } = useI18n();
@@ -13,10 +20,25 @@ export default function CustomersPage() {
   const [items, setItems] = useState<Customer[]>([]);
   const [selected, setSelected] = useState<Customer | null>(null);
   const [history, setHistory] = useState<CustomerHistoryItem[]>([]);
+  const [ledger, setLedger] = useState<PartyLedgerEntry[]>([]);
+  const [tab, setTab] = useState<"ledger" | "bills">("ledger");
   const [collectAmt, setCollectAmt] = useState("500");
+  const [collectMethod, setCollectMethod] = useState<"cash" | "bkash" | "nagad">("cash");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newArea, setNewArea] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [editLimit, setEditLimit] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editArea, setEditArea] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [notifying, setNotifying] = useState<string | null>(null);
 
   async function load(filter = area) {
     setError("");
@@ -32,12 +54,49 @@ export default function CustomersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function openHistory(customer: Customer) {
+  async function openCustomer(customer: Customer) {
     setSelected(customer);
+    setTab("ledger");
+    setEditName(customer.name);
+    setEditPhone(customer.phone);
+    setEditEmail(customer.email);
+    setEditArea(customer.area || "");
+    setEditLimit(String(customer.credit_limit ?? "0"));
     try {
-      setHistory(await api.customerHistory(customer.id));
+      const [h, l, link] = await Promise.all([
+        api.customerHistory(customer.id),
+        api.customerLedger(customer.id),
+        api.ensureDueLink(customer.id).catch(() => null),
+      ]);
+      setHistory(h);
+      setLedger(l);
+      if (link?.due_token) {
+        setSelected({ ...customer, due_token: link.due_token });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "History failed");
+    }
+  }
+
+  async function saveCustomerProfile() {
+    if (!selected) return;
+    setSavingProfile(true);
+    setError("");
+    try {
+      const updated = await api.updateCustomer(selected.id, {
+        name: editName.trim(),
+        phone: editPhone.trim(),
+        email: editEmail.trim(),
+        area: editArea.trim() || null,
+        credit_limit: editLimit || "0",
+      });
+      setSelected(updated);
+      setItems((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setMsg(bn ? "কাস্টমার আপডেট" : "Customer updated");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setSavingProfile(false);
     }
   }
 
@@ -60,20 +119,89 @@ export default function CustomersPage() {
     try {
       const updated = await api.collectDue(selected.id, {
         amount: collectAmt,
-        method: "bkash",
-        txn_id: `COL-${Date.now()}`,
+        method: collectMethod,
+        txn_id: collectMethod === "cash" ? null : `COL-${Date.now()}`,
       });
       setMsg(bn ? "কালেকশন সেভ" : "Collection saved");
       setItems((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       setSelected(updated);
+      setLedger(await api.customerLedger(updated.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Collect failed");
+    }
+  }
+
+  async function createCustomer() {
+    setCreating(true);
+    setError("");
+    setMsg("");
+    try {
+      const phone = newPhone.trim();
+      const digits = phone.replace(/\D/g, "") || "customer";
+      const email =
+        newEmail.trim() || `${digits}@customer.local`;
+      const c = await api.createCustomer({
+        name: newName.trim(),
+        phone,
+        email,
+        area: newArea.trim() || null,
+        credit_limit: 0,
+      });
+      setNewName("");
+      setNewPhone("");
+      setNewEmail("");
+      setNewArea("");
+      setMsg(bn ? "কাস্টমার যোগ হয়েছে" : "Customer added");
+      await load();
+      void openCustomer(c);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
+    } finally {
+      setCreating(false);
     }
   }
 
   return (
     <div className="space-y-4">
       <PageHeader title={t("customers.title")} subtitle={t("customers.subtitle")} />
+
+      <SectionTip kind="customers" />
+
+      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+        <input
+          className="field"
+          placeholder={bn ? "নাম" : "Name"}
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+        />
+        <input
+          className="field"
+          placeholder="01XXXXXXXXX"
+          value={newPhone}
+          onChange={(e) => setNewPhone(e.target.value)}
+        />
+        <input
+          className="field"
+          type="email"
+          placeholder={bn ? "ইমেইল (ঐচ্ছিক)" : "Email (optional)"}
+          value={newEmail}
+          onChange={(e) => setNewEmail(e.target.value)}
+        />
+        <input
+          className="field"
+          placeholder={bn ? "এলাকা (ঐচ্ছিক)" : "Area (optional)"}
+          value={newArea}
+          onChange={(e) => setNewArea(e.target.value)}
+        />
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={creating || !newName.trim() || !newPhone.trim()}
+          onClick={() => void createCustomer()}
+        >
+          {creating ? "…" : bn ? "কাস্টমার যোগ" : "Add customer"}
+        </button>
+      </section>
 
       <form
         className="panel toolbar p-4"
@@ -110,13 +238,20 @@ export default function CustomersPage() {
           onClick={() =>
             void api
               .dueReminders()
-              .then((r) =>
-                setMsg(`${bn ? "রিমাইন্ডার" : "Reminders"}: ${JSON.stringify(r).slice(0, 120)}`),
-              )
+              .then((r) => {
+                const list = Array.isArray(r) ? r : [];
+                const sms = list.filter((x) => x.sms_sent).length;
+                const mail = list.filter((x) => x.email_sent).length;
+                setMsg(
+                  bn
+                    ? `বাকি রিমাইন্ডার: ${list.length} জন (SMS ${sms} · মেইল ${mail})`
+                    : `Due reminders: ${list.length} (SMS ${sms} · email ${mail})`,
+                );
+              })
               .catch((e) => setError(e.message))
           }
         >
-          {bn ? "বাকি SMS" : "Due SMS"}
+          {bn ? "বাকি SMS+মেইল" : "Due SMS+email"}
         </button>
       </form>
 
@@ -140,7 +275,7 @@ export default function CustomersPage() {
                   <tr
                     key={c.id}
                     className={`cursor-pointer ${selected?.id === c.id ? "bg-[var(--surface-2)]" : ""}`}
-                    onClick={() => void openHistory(c)}
+                    onClick={() => void openCustomer(c)}
                   >
                     <td>
                       <span className="font-medium">{c.name}</span>
@@ -172,13 +307,22 @@ export default function CustomersPage() {
                     </td>
                   </tr>
                 ))}
+                {!items.length ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-sm text-[var(--muted)]">
+                      {bn
+                        ? "এখনো কাস্টমার নেই — উপরে নাম + মোবাইল + ইমেইল দিয়ে যোগ করুন"
+                        : "No customers yet — add with name + mobile + email above"}
+                    </td>
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </div>
         </div>
 
         <section className="panel p-5">
-          <h2 className="text-lg font-bold">{bn ? "হিস্ট্রি / কালেকশন" : "History / collection"}</h2>
+          <h2 className="text-lg font-bold">{bn ? "পার্টি লেজার / কালেকশন" : "Party ledger / collection"}</h2>
           {!selected ? (
             <div className="mt-4">
               <EmptyState
@@ -188,30 +332,196 @@ export default function CustomersPage() {
             </div>
           ) : (
             <div className="mt-4 space-y-4 text-sm">
-              <div className="border border-[var(--line)] bg-[var(--surface-2)] p-3">
-                <p className="font-medium">{selected.name}</p>
-                <p className="mt-1 text-[var(--muted)]">
-                  limit {money(selected.credit_limit)} · due{" "}
+              <div className="space-y-3 border border-[var(--line)] bg-[var(--surface-2)] p-3">
+                <p className="text-xs text-[var(--muted)]">
+                  {bn ? "বাকি" : "Due"}{" "}
                   <strong className="text-[var(--danger)]">{money(selected.current_due)}</strong>
+                  {" · "}
+                  {bn ? "লিমিট ০ = আনলিমিটেড" : "limit 0 = unlimited"}
                 </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    className="field"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder={bn ? "নাম" : "Name"}
+                  />
+                  <input
+                    className="field"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="Phone"
+                  />
+                  <input
+                    className="field"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="Email"
+                  />
+                  <input
+                    className="field"
+                    value={editArea}
+                    onChange={(e) => setEditArea(e.target.value)}
+                    placeholder={bn ? "এলাকা" : "Area"}
+                  />
+                  <input
+                    className="field"
+                    value={editLimit}
+                    onChange={(e) => setEditLimit(e.target.value)}
+                    placeholder={bn ? "ক্রেডিট লিমিট ৳" : "Credit limit ৳"}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    disabled={savingProfile || !editName.trim() || !editPhone.trim() || !editEmail.trim()}
+                    onClick={() => void saveCustomerProfile()}
+                  >
+                    {savingProfile ? "…" : bn ? "প্রোফাইল সেভ" : "Save profile"}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {Number(selected.current_due) > 0 ? (
+                    <>
+                      {selected.phone ? (
+                        <a
+                          className="btn btn-ghost btn-sm"
+                          href={waDueLink(selected.phone, selected.name, selected.current_due)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          WhatsApp
+                        </a>
+                      ) : null}
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        type="button"
+                        disabled={notifying === "sms" || !selected.phone}
+                        onClick={() => {
+                          setNotifying("sms");
+                          void api
+                            .notifyCustomer(selected.id, { channels: ["sms"], kind: "due" })
+                            .then((r) => setMsg(r.detail))
+                            .catch((e) => setError(e.message))
+                            .finally(() => setNotifying(null));
+                        }}
+                      >
+                        {notifying === "sms" ? "…" : "SMS"}
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        type="button"
+                        disabled={
+                          notifying === "email" ||
+                          !selected.email ||
+                          selected.email.includes("@customer.local")
+                        }
+                        onClick={() => {
+                          setNotifying("email");
+                          void api
+                            .notifyCustomer(selected.id, { channels: ["email"], kind: "due" })
+                            .then((r) => setMsg(r.detail))
+                            .catch((e) => setError(e.message))
+                            .finally(() => setNotifying(null));
+                        }}
+                      >
+                        {notifying === "email" ? "…" : bn ? "মেইল" : "Email"}
+                      </button>
+                    </>
+                  ) : null}
+                  {selected.due_token ? (
+                    <a
+                      className="btn btn-ghost btn-sm"
+                      href={`/due/${selected.due_token}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {bn ? "বাকি লিংক" : "Due link"}
+                    </a>
+                  ) : null}
+                </div>
               </div>
-              <ul className="max-h-48 space-y-1 overflow-auto">
-                {history.map((h) => (
-                  <li key={h.sale_id} className="list-row py-2">
-                    <span>{h.bill_no}</span>
-                    <span className="tabular-nums font-semibold">{money(h.total)}</span>
-                  </li>
-                ))}
-                {!history.length ? (
-                  <li className="text-[var(--muted)]">{bn ? "কোনো বিল নেই" : "No bills"}</li>
-                ) : null}
-              </ul>
-              <div className="flex gap-2">
+
+              <div className="seg w-full">
+                <button
+                  type="button"
+                  className="seg-btn flex-1"
+                  data-active={tab === "ledger"}
+                  onClick={() => setTab("ledger")}
+                >
+                  {bn ? "লেজার" : "Ledger"}
+                </button>
+                <button
+                  type="button"
+                  className="seg-btn flex-1"
+                  data-active={tab === "bills"}
+                  onClick={() => setTab("bills")}
+                >
+                  {bn ? "সব বিল" : "All bills"}
+                </button>
+              </div>
+
+              {tab === "ledger" ? (
+                <ul className="max-h-56 space-y-1 overflow-auto">
+                  {ledger.map((e) => (
+                    <li key={e.id} className="list-row py-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          {e.label}
+                          {e.bill_no ? ` · ${e.bill_no}` : ""}
+                          {e.method ? ` · ${e.method}` : ""}
+                        </p>
+                        <p className="text-[var(--muted)]">
+                          {new Date(e.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <p
+                          className={`font-bold ${
+                            Number(e.amount) >= 0 ? "text-[var(--danger)]" : "text-[var(--accent)]"
+                          }`}
+                        >
+                          {Number(e.amount) >= 0 ? "+" : ""}
+                          {money(e.amount)}
+                        </p>
+                        <p className="text-[var(--muted)]">bal {money(e.balance_after)}</p>
+                      </div>
+                    </li>
+                  ))}
+                  {!ledger.length ? (
+                    <li className="text-[var(--muted)]">
+                      {bn ? "কোনো বাকি/কালেকশন নেই" : "No credit / collections yet"}
+                    </li>
+                  ) : null}
+                </ul>
+              ) : (
+                <ul className="max-h-56 space-y-1 overflow-auto">
+                  {history.map((h) => (
+                    <li key={h.sale_id} className="list-row py-2">
+                      <span>{h.bill_no}</span>
+                      <span className="tabular-nums font-semibold">{money(h.total)}</span>
+                    </li>
+                  ))}
+                  {!history.length ? (
+                    <li className="text-[var(--muted)]">{bn ? "কোনো বিল নেই" : "No bills"}</li>
+                  ) : null}
+                </ul>
+              )}
+
+              <div className="flex flex-wrap gap-2">
                 <input
-                  className="field"
+                  className="field min-w-[100px] flex-1"
                   value={collectAmt}
                   onChange={(e) => setCollectAmt(e.target.value)}
                 />
+                <select
+                  className="field w-28"
+                  value={collectMethod}
+                  onChange={(e) => setCollectMethod(e.target.value as typeof collectMethod)}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bkash">bKash</option>
+                  <option value="nagad">Nagad</option>
+                </select>
                 <button className="btn btn-primary shrink-0" type="button" onClick={() => void collect()}>
                   {bn ? "কালেক্ট" : "Collect"}
                 </button>

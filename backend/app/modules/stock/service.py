@@ -182,6 +182,9 @@ async def adjust_stock(
 async def variant_stock(
     session: AsyncSession, shop_id: UUID, variant_id: UUID
 ) -> VariantStockResponse:
+    from app.modules.stock.helpers import get_batch_stock
+    from app.modules.stock.schemas import BatchStockRow
+
     variant = await session.scalar(
         select(ProductVariant).where(
             ProductVariant.id == variant_id,
@@ -190,9 +193,32 @@ async def variant_stock(
     )
     if variant is None:
         raise NotFoundError("Variant not found")
+    batches = (
+        await session.scalars(
+            select(Batch)
+            .where(Batch.variant_id == variant_id, Batch.shop_id == shop_id)
+            .order_by(Batch.expiry_date.asc().nulls_last(), Batch.created_at.asc())
+        )
+    ).all()
+    rows: list[BatchStockRow] = []
+    for batch in batches:
+        qty = await get_batch_stock(session, batch.id)
+        if qty <= 0:
+            continue
+        rows.append(
+            BatchStockRow(
+                batch_id=batch.id,
+                initial_qty=batch.initial_qty,
+                current_qty=qty,
+                cost_price=batch.cost_price,
+                expiry_date=batch.expiry_date,
+                created_at=getattr(batch, "created_at", None),
+            )
+        )
     return VariantStockResponse(
         variant_id=variant_id,
         current_stock=await get_variant_stock(session, variant_id),
+        batches=rows,
     )
 
 

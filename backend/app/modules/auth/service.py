@@ -9,20 +9,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.errors import (
+    BusinessRuleError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+)
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.enums import ShopStatus, UserRole
+from app.models.enums import BusinessType, ShopStatus, UserRole
 from app.models.shop import Shop, StaffInvite
 from app.models.user import User
+from app.models.business_type_request import BusinessTypeChangeRequest
 from app.modules.auth.schemas import (
     AcceptInviteRequest,
+    BusinessTypeChangeApplyRequest,
+    BusinessTypeChangeRequestResponse,
     InviteResponse,
     InviteStaffRequest,
     LoginRequest,
     SignupShopRequest,
     TokenResponse,
+    UpdateShopProfileRequest,
     UserResponse,
 )
+from app.modules.products.imaging import make_thumb_data_url
 
 
 def _slugify(value: str) -> str:
@@ -55,18 +66,29 @@ async def signup_shop(session: AsyncSession, data: SignupShopRequest) -> TokenRe
         n += 1
         slug = f"{base_slug}-{n}"[:80]
 
-    trial_days = getattr(settings, "DEFAULT_TRIAL_DAYS", 14)
+    trial_days = getattr(settings, "DEFAULT_TRIAL_DAYS", 30)
     from app.models.billing import Plan
 
     basic = await session.scalar(select(Plan).where(Plan.code == "basic"))
+    access_until = datetime.now(UTC) + timedelta(days=trial_days)
+    btype = data.business_type or BusinessType.grocery
     shop = Shop(
         id=uuid4(),
         name=data.shop_name.strip(),
         slug=slug,
+        business_type=btype,
         status=ShopStatus.trial,
-        trial_ends_at=datetime.now(UTC) + timedelta(days=trial_days),
+        trial_ends_at=access_until,
+        access_ends_at=access_until,
+        feature_pos=True,
+        feature_ai_chat=True,
+        feature_rag=True,
+        feature_sms=True,
+        feature_mobile=False,
+        feature_storefront=btype == BusinessType.fcommerce,
         billing_email=email,
-        phone=data.phone,
+        phone=(data.phone or "").strip() or None,
+        address=(data.address or "").strip() or None,
         plan_id=basic.id if basic else None,
     )
     owner = User(
@@ -202,3 +224,86 @@ async def accept_invite(session: AsyncSession, data: AcceptInviteRequest) -> Tok
 
 async def me_response(user: User) -> UserResponse:
     return _user_response(user)
+
+
+async def list_shop_staff(session: AsyncSession, shop_id: UUID) -> list[UserResponse]:
+    rows = (
+        await session.scalars(
+            select(User)
+            .options(selectinload(User.shop))
+            .where(User.shop_id == shop_id, User.is_active.is_(True))
+            .order_by(User.name)
+        )
+    ).all()
+    return [_user_response(u) for u in rows]
+
+
+async def apply_business_type_change(
+    session: AsyncSession, user: User, data: BusinessTypeChangeApplyRequest
+) -> BusinessTypeChangeRequestResponse:
+    if user.role not in (UserRole.admin, UserRole.manager):
+        raise ForbiddenError("Only admin/manager can apply for category change")
+    shop = user.shop
+    if shop is None:
+        raise NotFoundError("Shop not found")
+    if data.requested_type == shop.business_type:
+        raise BusinessRuleError("Requested type is already your current category")
+    pending = await session.scalar(
+        select(BusinessTypeChangeRequest.id).where(
+            BusinessTypeChangeRequest.shop_id == shop.id,
+            BusinessTypeChangeRequest.status == "pending",
+        )
+    )
+    if pending:
+        raise ConflictError("You already have a pending category-change application")
+
+    row = BusinessTypeChangeRequest(
+        shop_id=shop.id,
+        requested_by=user.id,
+        current_type=shop.business_type,
+        requested_type=data.requested_type,
+        reason=data.reason.strip(),
+        status="pending",
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return BusinessTypeChangeRequestResponse.model_validate(row)
+
+
+async def list_my_business_type_requests(
+    session: AsyncSession, user: User
+) -> list[BusinessTypeChangeRequestResponse]:
+    rows = (
+        await session.scalars(
+            select(BusinessTypeChangeRequest)
+            .where(BusinessTypeChangeRequest.shop_id == user.shop_id)
+            .order_by(BusinessTypeChangeRequest.created_at.desc())
+            .limit(20)
+        )
+    ).all()
+    return [BusinessTypeChangeRequestResponse.model_validate(r) for r in rows]
+
+
+async def update_shop_profile(
+    session: AsyncSession, user: User, data: UpdateShopProfileRequest
+) -> UserResponse:
+    if user.role not in (UserRole.admin, UserRole.manager):
+        raise ForbiddenError("Only admin/manager can edit shop profile")
+    shop = user.shop
+    if shop is None:
+        raise NotFoundError("Shop not found")
+    if data.name is not None:
+        shop.name = data.name.strip()
+    if data.phone is not None:
+        shop.phone = data.phone.strip() or None
+    if data.address is not None:
+        shop.address = data.address.strip() or None
+    if data.clear_logo:
+        shop.logo_url = None
+    elif data.logo_url is not None and data.logo_url.strip():
+        shop.logo_url = make_thumb_data_url(data.logo_url.strip(), max_chars=180_000)
+    await session.commit()
+    refreshed = await get_user_by_id(session, user.id)
+    assert refreshed is not None
+    return _user_response(refreshed)

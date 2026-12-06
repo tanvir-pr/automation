@@ -14,6 +14,7 @@ from app.modules.shifts.schemas import (
     ShiftOpenRequest,
     ShiftResponse,
     ShiftSummaryResponse,
+    ShiftsTodayResponse,
 )
 
 router = APIRouter(prefix="/api/v1/shifts", tags=["shifts"])
@@ -36,6 +37,14 @@ async def my_open_shift(
     user: Annotated[User, Depends(get_current_user)],
 ) -> ShiftResponse | None:
     return await service.my_open_shift(session, user)
+
+
+@router.get("/today", response_model=ShiftsTodayResponse)
+async def shifts_today(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> ShiftsTodayResponse:
+    return await service.shifts_today(session, user.shop_id)
 
 
 @router.get("/{shift_id}", response_model=ShiftResponse)

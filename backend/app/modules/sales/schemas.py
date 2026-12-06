@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -34,6 +35,7 @@ class SaleCreate(BaseModel):
     invoice_email: str | None = Field(default=None, max_length=255)
     customer_name: str | None = Field(default=None, max_length=160)
     points_to_redeem: int = Field(default=0, ge=0)
+    coupon_code: str | None = Field(default=None, max_length=40)
 
     @model_validator(mode="after")
     def credit_needs_customer(self) -> "SaleCreate":
@@ -56,6 +58,21 @@ class InvoiceDelivery(BaseModel):
     detail: str | None = None
 
 
+class SaleNotifyRequest(BaseModel):
+    channels: list[Literal["sms", "email", "whatsapp"]] = Field(
+        default_factory=lambda: ["sms", "email"]
+    )
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=255)
+
+
+class SaleNotifyResponse(BaseModel):
+    sms_sent: bool = False
+    email_sent: bool = False
+    wa_url: str | None = None
+    detail: str
+
+
 class SaleItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -65,6 +82,8 @@ class SaleItemResponse(BaseModel):
     qty: Decimal
     unit_price: Decimal
     discount: Decimal
+    product_name: str | None = None
+    variant_name: str | None = None
 
 
 class PaymentResponse(BaseModel):
@@ -99,6 +118,7 @@ class SaleResponse(BaseModel):
     points_discount: Decimal = Decimal("0")
     points_redeemed: int = 0
     total: Decimal
+    public_token: str | None = None
     created_at: datetime
     items: list[SaleItemResponse] = []
     payments: list[PaymentResponse] = []

@@ -14,6 +14,8 @@ from app.modules.products.schemas import (
     ProductCreate,
     ProductListResponse,
     ProductResponse,
+    ProductScanRequest,
+    ProductScanResponse,
     ProductUpdate,
     VariantCreate,
     VariantResponse,
@@ -27,9 +29,18 @@ router = APIRouter(prefix="/api/v1/products", tags=["products"])
 async def create_product(
     body: ProductCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> ProductResponse:
     return await service.create_product(session, user.shop_id, body)
+
+
+@router.post("/scan", response_model=ProductScanResponse)
+async def scan_product(
+    body: ProductScanRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+) -> ProductScanResponse:
+    return await service.scan_product(session, user.shop_id, body)
 
 
 @router.get("", response_model=ProductListResponse)
@@ -40,7 +51,7 @@ async def list_products(
     category: str | None = None,
     low_stock: bool | None = None,
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=200),
+    page_size: int = Query(20, ge=1, le=500),
 ) -> ProductListResponse:
     return await service.list_products(
         session,
@@ -76,7 +87,7 @@ async def update_product(
     product_id: UUID,
     body: ProductUpdate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> ProductResponse:
     return await service.update_product(session, user.shop_id, product_id, body)
 
@@ -99,7 +110,7 @@ async def add_variant(
     product_id: UUID,
     body: VariantCreate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> VariantResponse:
     return await service.add_variant(session, user.shop_id, product_id, body)
 
@@ -109,6 +120,15 @@ async def update_variant(
     variant_id: UUID,
     body: VariantUpdate,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles(UserRole.admin))],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> VariantResponse:
     return await service.update_variant(session, user.shop_id, variant_id, body)
+
+
+@router.post("/variants/{variant_id}/generate-barcode", response_model=VariantResponse)
+async def generate_barcode(
+    variant_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+) -> VariantResponse:
+    return await service.generate_barcode(session, user.shop_id, variant_id)

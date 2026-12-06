@@ -35,12 +35,26 @@ class UsageSummaryLine(BaseModel):
     included: int
 
 
+class FeatureFlags(BaseModel):
+    pos: bool
+    ai_chat: bool
+    rag: bool
+    sms: bool
+    mobile: bool
+    storefront: bool
+
+
 class BillingOverview(BaseModel):
     shop_id: UUID
     shop_name: str
     status: str
     is_comped: bool
     free_until: datetime | None
+    access_ends_at: datetime | None = None
+    access_active: bool = True
+    days_remaining: int | None = None
+    features: FeatureFlags | None = None
+    features_effective: FeatureFlags | None = None
     plan: PlanResponse | None
     billing_month: str
     usage: list[UsageSummaryLine]

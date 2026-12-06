@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
-    DEFAULT_TRIAL_DAYS: int = 14
+    DEFAULT_TRIAL_DAYS: int = 30  # 1 month access on signup
     REQUIRE_STRONG_JWT: bool = False
     PLATFORM_ADMIN_EMAILS: str = ""
     DEFAULT_SMS_RATE_BDT: float = 0.50

@@ -28,12 +28,26 @@ export type UsageSummaryLine = {
   included: number;
 };
 
+export type ShopFeatures = {
+  pos: boolean;
+  ai_chat: boolean;
+  rag: boolean;
+  sms: boolean;
+  mobile: boolean;
+  storefront: boolean;
+};
+
 export type BillingOverview = {
   shop_id: string;
   shop_name: string;
   status: string;
   is_comped: boolean;
   free_until: string | null;
+  access_ends_at?: string | null;
+  access_active?: boolean;
+  days_remaining?: number | null;
+  features?: ShopFeatures | null;
+  features_effective?: ShopFeatures | null;
   plan: Plan | null;
   billing_month: string;
   usage: UsageSummaryLine[];
@@ -78,13 +92,30 @@ export type PlatformStats = {
   open_invoice_total_bdt: string;
 };
 
+export type BusinessType =
+  | "grocery"
+  | "pharmacy"
+  | "wholesale"
+  | "clothing"
+  | "footwear"
+  | "electronics"
+  | "hardware"
+  | "fcommerce"
+  | "agro";
+
 export type PlatformShop = {
   id: string;
   name: string;
   slug: string;
   status: string;
+  business_type?: BusinessType | string;
   is_comped: boolean;
   free_until: string | null;
+  access_ends_at?: string | null;
+  access_active?: boolean;
+  days_remaining?: number | null;
+  features?: ShopFeatures;
+  features_effective?: ShopFeatures;
   billing_email: string | null;
   phone: string | null;
   plan_id: string | null;
@@ -94,11 +125,32 @@ export type PlatformShop = {
   open_invoice_total_bdt: string | null;
 };
 
+export type BusinessTypeChangeRequest = {
+  id: string;
+  shop_id: string;
+  current_type: BusinessType | string;
+  requested_type: BusinessType | string;
+  reason: string;
+  status: string;
+  admin_note?: string | null;
+  created_at: string;
+  reviewed_at?: string | null;
+};
+
+export type PlatformBusinessTypeChangeRequest = BusinessTypeChangeRequest & {
+  shop_name: string;
+  shop_slug: string;
+};
+
 export type ShopBrief = {
   id: string;
   name: string;
   slug: string;
   status: string;
+  business_type?: BusinessType | string;
+  phone?: string | null;
+  address?: string | null;
+  logo_url?: string | null;
 };
 
 export type User = {
@@ -184,6 +236,7 @@ export type Customer = {
   offer_opt_in: boolean;
   loyalty_points: number;
   current_due: string;
+  due_token?: string | null;
 };
 
 export type CustomerHistoryItem = {
@@ -191,6 +244,18 @@ export type CustomerHistoryItem = {
   bill_no: string;
   total: string;
   created_at: string;
+};
+
+export type PartyLedgerEntry = {
+  id: string;
+  kind: "credit" | "collection" | string;
+  label: string;
+  bill_no: string | null;
+  method: string | null;
+  amount: string;
+  balance_after: string;
+  created_at: string;
+  note: string | null;
 };
 
 export type InvoiceDelivery = {
@@ -201,16 +266,40 @@ export type InvoiceDelivery = {
   detail: string | null;
 };
 
-export type Sale = {
+export type Coupon = {
   id: string;
-  bill_no: string;
+  code: string;
+  discount_type: "percent" | "fixed" | string;
+  value: string;
+  min_bill: string;
+  max_discount: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  usage_limit: number | null;
+  used_count: number;
+  is_active: boolean;
+  created_at: string;
+};
+
+export type CouponPreview = {
+  code: string;
+  discount: string;
+  discount_type: string;
+  value: string;
+};
+
+export type Quotation = {
+  id: string;
+  quote_no: string;
   customer_id: string | null;
-  user_id: string;
+  customer_name: string | null;
+  status: string;
   subtotal: string;
   discount: string;
-  points_discount?: string;
-  points_redeemed?: number;
   total: string;
+  note: string | null;
+  valid_until: string | null;
+  converted_sale_id: string | null;
   created_at: string;
   items: {
     id: string;
@@ -218,6 +307,32 @@ export type Sale = {
     qty: string;
     unit_price: string;
     discount: string;
+    product_name?: string | null;
+    variant_name?: string | null;
+  }[];
+};
+
+export type Sale = {
+  id: string;
+  bill_no: string;
+  customer_id: string | null;
+  user_id: string;
+  shift_id?: string | null;
+  subtotal: string;
+  discount: string;
+  points_discount?: string;
+  points_redeemed?: number;
+  total: string;
+  public_token?: string | null;
+  created_at: string;
+  items: {
+    id: string;
+    variant_id: string;
+    qty: string;
+    unit_price: string;
+    discount: string;
+    product_name?: string | null;
+    variant_name?: string | null;
   }[];
   payments: {
     id: string;
@@ -248,6 +363,8 @@ export type Purchase = {
   invoice_no: string;
   invoice_date: string;
   total_amount: string;
+  created_at?: string;
+  branch_id?: string | null;
   batches: {
     id: string;
     variant_id: string;
@@ -257,12 +374,121 @@ export type Purchase = {
   }[];
 };
 
+export type DueReminderResult = {
+  customer_id: string;
+  phone?: string | null;
+  email?: string | null;
+  due: string;
+  sms_log_id?: string | null;
+  sms_sent?: boolean;
+  email_sent?: boolean;
+  body: string;
+};
+
+export type NotifyResult = {
+  sms_sent: boolean;
+  email_sent: boolean;
+  wa_url?: string | null;
+  detail: string;
+};
+
+export type CatalogImportRow = {
+  row_number: number;
+  name?: string | null;
+  barcode?: string | null;
+  qty?: string | null;
+  cost_price?: string | null;
+  retail_price?: string | null;
+  dealer_price?: string | null;
+  expiry_date?: string | null;
+  unit?: string | null;
+  category?: string | null;
+  size?: string | null;
+  color?: string | null;
+  pack?: string | null;
+  grade?: string | null;
+  spec?: string | null;
+  action: string;
+  matched_variant_id?: string | null;
+  matched_product_id?: string | null;
+  errors: string[];
+  ok: boolean;
+};
+
+export type CatalogImportPreview = {
+  business_type: string;
+  required_columns: string[];
+  optional_columns: string[];
+  total_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  can_import: boolean;
+  rows: CatalogImportRow[];
+};
+
+export type ExpenseCategoryItem = {
+  id?: string | null;
+  code: string;
+  label_en: string;
+  label_bn: string;
+  source: "builtin" | "custom" | string;
+  is_active?: boolean;
+};
+
+export type ExpenseCategoryList = {
+  items: ExpenseCategoryItem[];
+  loss_reasons: string[];
+  categories: string[];
+};
+
+export type ShopExpense = {
+  id: string;
+  category: string;
+  title: string;
+  amount: string;
+  expense_date: string;
+  payment_method: string | null;
+  note: string | null;
+  reason?: string | null;
+  variant_id?: string | null;
+  product_name?: string | null;
+  variant_name?: string | null;
+  qty?: string | null;
+  unit_cost?: string | null;
+  created_at: string;
+};
+
+export type ExpenseSummary = {
+  from_date: string;
+  to_date: string;
+  total_amount: string;
+  loss_amount: string;
+  operating_amount: string;
+  by_category: { category: string; total: string; count: number }[];
+};
+
+export type InventoryValuation = {
+  sku_count: number;
+  total_qty: string;
+  stock_at_cost: string;
+  stock_at_sell: string;
+  estimated_margin: string;
+};
+
+export type ShopFinanceSnapshot = {
+  inventory: InventoryValuation;
+  expenses_month: ExpenseSummary;
+  expenses_today: ExpenseSummary;
+};
+
 export type Shift = {
   id: string;
   user_id: string;
+  user_name?: string | null;
   opened_at: string;
   closed_at: string | null;
   opening_cash: string;
+  is_open?: boolean;
   cash_closing: {
     expected_cash: string;
     counted_cash: string;
@@ -273,6 +499,8 @@ export type Shift = {
 
 export type ShiftSummary = {
   shift_id: string;
+  user_id?: string | null;
+  user_name?: string | null;
   opening_cash: string;
   cash_sales: string;
   bkash_sales: string;
@@ -281,7 +509,31 @@ export type ShiftSummary = {
   points_discount?: string;
   bill_discount?: string;
   expected_cash: string;
+  current_cash?: string;
   bill_count: number;
+  is_open?: boolean;
+};
+
+export type ShiftTodayItem = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  opened_at: string;
+  closed_at: string | null;
+  is_open: boolean;
+  opening_cash: string;
+  current_cash: string;
+  counted_cash: string | null;
+  difference: string | null;
+  cash_sales: string;
+  bill_count: number;
+};
+
+export type ShiftsToday = {
+  date: string;
+  open_count: number;
+  closed_count: number;
+  shifts: ShiftTodayItem[];
 };
 
 export type Van = {
@@ -328,6 +580,11 @@ export type AutomationSettings = {
   auto_expiring_alerts: boolean;
   auto_reorder_draft: boolean;
   owner_phone: string | null;
+  owner_email?: string | null;
+  alert_sms?: boolean;
+  alert_email?: boolean;
+  auto_daily_email?: boolean;
+  auto_due_email?: boolean;
 };
 
 export type AgentAction = {

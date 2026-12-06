@@ -49,7 +49,9 @@ export default function ReturnsPage() {
       <header>
         <h1 className="page-title">{bn ? "পণ্য ফেরত" : "Returns"}</h1>
         <p className="page-sub">
-          {bn ? "পুরনো বিল থেকে ফেরত নিন।" : "Return items from a past bill."}
+          {bn
+            ? "বিল থেকে ফেরত · ভালো মাল স্টকে ফিরে · নষ্ট মাল স্টকে ফিরবে না।"
+            : "Return from a bill · good stock restocks · damaged does not."}
         </p>
       </header>
       {error ? <p className="text-[var(--coral)]">{error}</p> : null}
@@ -81,11 +83,20 @@ export default function ReturnsPage() {
           <label className="block text-sm">
             {bn ? "আইটেম" : "Item"}
             <select className="field mt-1" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-              {sale.items.map((it) => (
-                <option key={it.id} value={it.id}>
-                  {it.qty} × {money(it.unit_price)} ({it.id.slice(0, 8)})
-                </option>
-              ))}
+              {sale.items.map((it) => {
+                const label = [
+                  it.product_name || it.variant_id.slice(0, 8),
+                  it.variant_name && it.variant_name !== "Default" ? it.variant_name : null,
+                  `${it.qty} × ${money(it.unit_price)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <option key={it.id} value={it.id}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </label>
           <label className="block text-sm">
@@ -96,6 +107,15 @@ export default function ReturnsPage() {
             <input type="checkbox" checked={damaged} onChange={(e) => setDamaged(e.target.checked)} />
             {bn ? "নষ্ট মাল (স্টকে ফিরবে না)" : "Damaged (do not restock)"}
           </label>
+          <p className="text-xs text-[var(--muted)]">
+            {damaged
+              ? bn
+                ? "টাকা ফেরত হবে, স্টক বাড়বে না (ক্ষতি)।"
+                : "Money reverses; stock stays down (loss)."
+              : bn
+                ? "টাকা ফেরত + স্টকে পরিমাণ ফিরে আসবে।"
+                : "Money reverses and quantity returns to stock."}
+          </p>
           <button className="btn btn-primary" type="button" onClick={() => void submit()}>
             {bn ? "রিটার্ন সেভ" : "Save return"}
           </button>

@@ -13,6 +13,8 @@ from app.modules.sales.schemas import (
     ReturnCreate,
     ReturnResponse,
     SaleCreate,
+    SaleNotifyRequest,
+    SaleNotifyResponse,
     SaleResponse,
 )
 
@@ -56,6 +58,18 @@ async def reprint_receipt(
     user: Annotated[User, Depends(get_current_user)],
 ) -> ReceiptResponse:
     return await service.reprint_receipt(session, user.shop_id, bill_no, user)
+
+
+@router.post("/by-bill/{bill_no}/notify", response_model=SaleNotifyResponse)
+async def notify_sale(
+    bill_no: str,
+    body: SaleNotifyRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[
+        User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))
+    ],
+) -> SaleNotifyResponse:
+    return await service.notify_sale(session, user.shop_id, bill_no, body)
 
 
 @returns_router.post("", response_model=ReturnResponse, status_code=status.HTTP_201_CREATED)

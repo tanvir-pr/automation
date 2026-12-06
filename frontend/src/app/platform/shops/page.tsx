@@ -2,8 +2,18 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { ApiError, api, money } from "@/lib/api";
-import type { Invoice, PlatformShop } from "@/lib/types";
+import type { BusinessType, Invoice, PlatformShop, ShopFeatures } from "@/lib/types";
+import { BUSINESS_TYPE_LIST, getShopProfile } from "@/lib/shopProfiles";
 import { Alert, PageHeader } from "@/components/ui";
+
+const FEATURE_LABELS: { key: keyof ShopFeatures; label: string }[] = [
+  { key: "pos", label: "POS" },
+  { key: "ai_chat", label: "AI chat" },
+  { key: "rag", label: "RAG" },
+  { key: "sms", label: "SMS" },
+  { key: "mobile", label: "Mobile API" },
+  { key: "storefront", label: "Storefront" },
+];
 
 export default function PlatformShopsPage() {
   const [shops, setShops] = useState<PlatformShop[]>([]);
@@ -13,6 +23,8 @@ export default function PlatformShopsPage() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<PlatformShop | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [extendDays, setExtendDays] = useState(30);
+  const [nextType, setNextType] = useState<BusinessType | "">("");
 
   const load = useCallback(async (query?: string) => {
     setError("");
@@ -34,11 +46,28 @@ export default function PlatformShopsPage() {
 
   async function openShop(shop: PlatformShop) {
     setSelected(shop);
+    setNextType((shop.business_type as BusinessType) || "");
     setMsg("");
     try {
       setInvoices(await api.platformShopInvoices(shop.id));
     } catch {
       setInvoices([]);
+    }
+  }
+
+  async function setBusinessType(shopId: string) {
+    if (!nextType) return;
+    setBusy(true);
+    setError("");
+    try {
+      const row = await api.platformSetBusinessType(shopId, nextType);
+      setMsg(`${row.name} category → ${getShopProfile(row.business_type).en}`);
+      await load(q.trim() || undefined);
+      setSelected(row);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Category update failed");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -87,6 +116,38 @@ export default function PlatformShopsPage() {
     }
   }
 
+  async function extendAccess(shopId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await api.platformExtendAccess(shopId, extendDays);
+      setMsg(
+        `${row.name} access extended by ${extendDays}d → ${row.days_remaining ?? "∞"} days left`,
+      );
+      await load(q.trim() || undefined);
+      setSelected(row);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Extend failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleFeature(shopId: string, key: keyof ShopFeatures, value: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await api.platformSetFeatures(shopId, { [key]: value });
+      setMsg(`${key} → ${value ? "on" : "off"}`);
+      await load(q.trim() || undefined);
+      setSelected(row);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Feature update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function genInvoice(shopId: string) {
     setBusy(true);
     setError("");
@@ -118,7 +179,10 @@ export default function PlatformShopsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Shops" subtitle="Search, grant free, change plan, suspend, invoices." />
+      <PageHeader
+        title="Shops"
+        subtitle="Extend access days, toggle features, plans, suspend, invoices."
+      />
       {error ? <Alert>{error}</Alert> : null}
       {msg ? <Alert tone="ok">{msg}</Alert> : null}
 
@@ -140,7 +204,8 @@ export default function PlatformShopsPage() {
             <thead>
               <tr className="text-[var(--muted)]">
                 <th className="py-2 pr-2 font-medium">Shop</th>
-                <th className="py-2 pr-2 font-medium">Status</th>
+                <th className="py-2 pr-2 font-medium">Category</th>
+                <th className="py-2 pr-2 font-medium">Access</th>
                 <th className="py-2 pr-2 font-medium">Plan</th>
                 <th className="py-2 font-medium">Due</th>
               </tr>
@@ -156,9 +221,19 @@ export default function PlatformShopsPage() {
                     <p className="font-medium">{s.name}</p>
                     <p className="text-xs text-[var(--muted)]">{s.slug}</p>
                   </td>
+                  <td className="py-2 pr-2 text-xs">
+                    {getShopProfile(s.business_type).en}
+                  </td>
                   <td className="py-2 pr-2">
                     {s.status}
                     {s.is_comped ? " · free" : ""}
+                    <p className="text-xs text-[var(--muted)]">
+                      {s.access_active === false
+                        ? "expired"
+                        : s.days_remaining != null
+                          ? `${s.days_remaining}d left`
+                          : "open"}
+                    </p>
                   </td>
                   <td className="py-2 pr-2">{s.plan_code || "—"}</td>
                   <td className="py-2">
@@ -177,6 +252,97 @@ export default function PlatformShopsPage() {
               <p className="text-xs text-[var(--muted)]">
                 {selected.billing_email || "no email"} · {selected.slug}
               </p>
+              <p className="text-sm">
+                Category:{" "}
+                <span className="font-medium">{getShopProfile(selected.business_type).en}</span>
+              </p>
+              <p className="text-sm">
+                Access ends:{" "}
+                {selected.access_ends_at
+                  ? new Date(selected.access_ends_at).toLocaleString()
+                  : "—"}{" "}
+                ·{" "}
+                {selected.days_remaining != null ? `${selected.days_remaining} days left` : "unlimited"}
+              </p>
+
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="text-xs text-[var(--muted)]">
+                  Set category
+                  <select
+                    className="field mt-1 min-w-[10rem]"
+                    value={nextType}
+                    onChange={(e) => setNextType(e.target.value as BusinessType)}
+                  >
+                    {BUSINESS_TYPE_LIST.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !nextType || nextType === selected.business_type}
+                  onClick={() => void setBusinessType(selected.id)}
+                >
+                  Save category
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="text-xs text-[var(--muted)]">
+                  Extend days
+                  <input
+                    className="field mt-1 w-24"
+                    type="number"
+                    min={1}
+                    max={3650}
+                    value={extendDays}
+                    onChange={(e) => setExtendDays(Number(e.target.value) || 30)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy}
+                  onClick={() => void extendAccess(selected.id)}
+                >
+                  Extend access
+                </button>
+              </div>
+
+              <div>
+                <p className="mb-2 text-sm font-medium">Features (toggle any)</p>
+                <ul className="space-y-2 text-sm">
+                  {FEATURE_LABELS.map(({ key, label }) => {
+                    const configured = selected.features?.[key] ?? false;
+                    const effective = selected.features_effective?.[key] ?? false;
+                    return (
+                      <li
+                        key={key}
+                        className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2"
+                      >
+                        <span>
+                          {label}{" "}
+                          <span className="text-xs text-[var(--muted)]">
+                            ({effective ? "active now" : "inactive now"})
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${configured ? "btn-primary" : "btn-ghost"}`}
+                          disabled={busy}
+                          onClick={() => void toggleFeature(selected.id, key, !configured)}
+                        >
+                          {configured ? "On" : "Off"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"

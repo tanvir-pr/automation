@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, api, getToken, setToken } from "./api";
+import { api, getToken, setToken } from "./api";
 import type { User } from "./types";
 
 type AuthState = {
@@ -23,6 +23,8 @@ type AuthState = {
     email: string;
     password: string;
     phone?: string;
+    address?: string;
+    business_type?: string;
   }) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -43,11 +45,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const me = await api.me();
-      if (me.role === "staff") {
-        setToken(null);
-        setUser(null);
-        throw new ApiError(403, "Portal is for admin/manager only");
-      }
       setUser(me);
     } catch {
       setToken(null);
@@ -65,12 +62,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (accessToken: string) => {
       setToken(accessToken);
       const me = await api.me();
-      if (me.role === "staff") {
-        setToken(null);
-        throw new ApiError(403, "Staff accounts use POS/Swagger — portal is admin/manager");
-      }
       setUser(me);
-      router.replace("/dashboard");
+      // Staff land on POS; managers/admins on dashboard
+      router.replace(me.role === "staff" ? "/pos" : "/dashboard");
     },
     [router],
   );
@@ -91,8 +85,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string;
       password: string;
       phone?: string;
+      address?: string;
+      business_type?: string;
     }) => {
       const tok = await api.signupShop(input);
+      try {
+        sessionStorage.setItem("dokan_just_created", "1");
+      } catch {
+        /* ignore */
+      }
       await afterAuth(tok.access_token);
     },
     [afterAuth],

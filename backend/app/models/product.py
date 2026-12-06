@@ -19,6 +19,8 @@ class Product(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     tracks_expiry: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    image_phash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    image_thumb: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     variants = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
 

@@ -57,6 +57,11 @@ async def get_settings(session: AsyncSession, shop_id: UUID) -> AutomationSettin
             auto_expiring_alerts=False,
             auto_reorder_draft=False,
             owner_phone="01711001100",
+            owner_email=None,
+            alert_sms=True,
+            alert_email=True,
+            auto_daily_email=False,
+            auto_due_email=True,
         )
         session.add(row)
         await session.commit()
@@ -146,30 +151,158 @@ async def _create_action(
     return action
 
 
+async def _notify_owner(
+    session: AsyncSession,
+    settings: AutomationSettings,
+    *,
+    subject: str,
+    body: str,
+    purpose_meta: str,
+) -> dict:
+    """Send owner alert via configured SMS / email channels."""
+    from app.integrations.notify import send_email, send_sms
+    from app.models.enums import SmsPurpose
+
+    out: dict = {"sms": None, "email": None}
+    if settings.alert_sms and settings.owner_phone:
+        log = await send_sms(
+            session,
+            settings.shop_id,
+            purpose=SmsPurpose.other,
+            to_phone=settings.owner_phone,
+            body=body[:450],
+            meta={"kind": purpose_meta, "opt_in": True},
+        )
+        out["sms"] = {
+            "to": settings.owner_phone,
+            "status": log.provider_status,
+        }
+    if settings.alert_email and settings.owner_email:
+        await send_email(
+            session,
+            settings.shop_id,
+            to_email=settings.owner_email,
+            subject=subject,
+            body=body,
+            meta={"kind": purpose_meta},
+        )
+        out["email"] = {"to": settings.owner_email, "status": "sent"}
+    return out
+
+
+def _format_alert_body(title: str, summary: str, items: list, *, limit: int = 8) -> str:
+    lines = [title, summary, ""]
+    for row in items[:limit]:
+        if not isinstance(row, dict):
+            continue
+        product = row.get("product") or row.get("name") or "?"
+        variant = row.get("variant") or ""
+        extra = (
+            row.get("stock")
+            or row.get("expiry_date")
+            or row.get("qty")
+            or ""
+        )
+        lines.append(f"• {product}{' · ' + variant if variant else ''} {extra}".strip())
+    more = len(items) - limit
+    if more > 0:
+        lines.append(f"… +{more} more")
+    lines.append("")
+    lines.append("Dokan Assistant")
+    return "\n".join(lines)
+
+
 async def execute_action(
     session: AsyncSession, shop_id: UUID, action: AgentAction, user: User
 ) -> AgentAction:
     try:
+        settings = await get_settings(session, shop_id)
         if action.kind == AgentActionKind.due_reminders:
-            results = await customers_service.send_due_reminders(session, shop_id)
+            results = await customers_service.send_due_reminders(
+                session,
+                shop_id,
+                send_sms_channel=True,
+                send_email_channel=bool(settings.auto_due_email),
+            )
             action.result = {
                 "sent": len(results),
+                "sms": sum(1 for r in results if r.sms_sent),
+                "email": sum(1 for r in results if r.email_sent),
                 "items": [r.model_dump(mode="json") for r in results[:20]],
             }
         elif action.kind == AgentActionKind.daily_summary_sms:
-            phone = (action.payload or {}).get("to_phone")
-            res = await ops_service.send_daily_summary_sms(session, user, phone)
+            phone = (action.payload or {}).get("to_phone") or settings.owner_phone
+            email = (action.payload or {}).get("to_email") or settings.owner_email
+            want_email = bool(
+                settings.auto_daily_email or (action.payload or {}).get("force_email")
+            )
+            res = await ops_service.send_daily_summary(
+                session,
+                user,
+                to_phone=phone,
+                to_email=email if want_email else None,
+                via_sms=True,
+                via_email=want_email and bool(email),
+            )
             action.result = res.model_dump(mode="json")
         elif action.kind == AgentActionKind.low_stock_alert:
-            # Alert only — store snapshot; no DB mutation beyond the action itself
-            action.result = {"acknowledged": True, "items": (action.payload or {}).get("items", [])}
+            items = (action.payload or {}).get("items", [])
+            body = _format_alert_body(
+                "⚠ Low stock alert",
+                action.summary,
+                items if isinstance(items, list) else [],
+            )
+            notify = await _notify_owner(
+                session,
+                settings,
+                subject=f"Low stock · {action.payload.get('count', len(items)) if action.payload else len(items)} items",
+                body=body,
+                purpose_meta="low_stock_alert",
+            )
+            action.result = {
+                "acknowledged": True,
+                "notified": notify,
+                "items": items,
+            }
         elif action.kind == AgentActionKind.expiring_alert:
-            action.result = {"acknowledged": True, "items": (action.payload or {}).get("items", [])}
+            items = (action.payload or {}).get("items", [])
+            body = _format_alert_body(
+                "⚠ Expiring stock",
+                action.summary,
+                items if isinstance(items, list) else [],
+            )
+            notify = await _notify_owner(
+                session,
+                settings,
+                subject=f"Expiring · {action.payload.get('count', len(items)) if action.payload else len(items)} batches",
+                body=body,
+                purpose_meta="expiring_alert",
+            )
+            action.result = {
+                "acknowledged": True,
+                "notified": notify,
+                "items": items,
+            }
         elif action.kind == AgentActionKind.reorder_draft:
+            suggestions = (action.payload or {}).get("suggestions", [])
+            body = _format_alert_body(
+                "🛒 Reorder draft ready",
+                action.summary,
+                suggestions if isinstance(suggestions, list) else [],
+            )
+            notify = await _notify_owner(
+                session,
+                settings,
+                subject="Reorder draft ready",
+                body=body,
+                purpose_meta="reorder_draft",
+            )
             action.result = {
                 "draft": True,
-                "suggestions": (action.payload or {}).get("suggestions", []),
-                "note": "Reorder draft saved — create purchase from Purchases page.",
+                "suggestions": suggestions,
+                "notified": notify,
+                "note": "Open Purchases to create the buy order from this list.",
+                "next_step": "/purchases",
             }
         else:
             raise BusinessRuleError(f"Unknown action kind: {action.kind}")
@@ -330,10 +463,13 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
         due_count = 0
         for c in customers:
             due = await customers_service.get_customer_due(session, shop_id, c.id)
-            if due > 0 and c.phone:
+            if due > 0 and (c.phone or c.email):
                 due_count += 1
         if due_count:
             mode = _mode_for(AgentActionKind.due_reminders, settings)
+            channels = "SMS"
+            if settings.auto_due_email:
+                channels = "SMS + email"
             action = await _create_action(
                 session,
                 shop_id=shop_id,
@@ -341,29 +477,39 @@ async def run_scan(session: AsyncSession, user: User) -> ScanResponse:
                 kind=AgentActionKind.due_reminders,
                 mode=mode,
                 title=f"Due reminders · {due_count} customers",
-                summary=f"Send SMS reminders to {due_count} customers with outstanding dues.",
-                payload={"due_customers": due_count},
+                summary=(
+                    f"Send {channels} reminders to {due_count} customers "
+                    f"with outstanding dues."
+                ),
+                payload={
+                    "due_customers": due_count,
+                    "channels": ["sms"] + (["email"] if settings.auto_due_email else []),
+                },
             )
             created.append(action)
 
-    # 5) Daily SMS (always offer once per pending)
+    # 5) Daily summary (SMS / email to owner)
     if not await _pending_exists(session, shop_id, AgentActionKind.daily_summary_sms):
         today = date.today()
         summary = await reports_service.sales_summary(session, shop_id, today, today)
         mode = _mode_for(AgentActionKind.daily_summary_sms, settings)
+        channel_bits = ["SMS"]
+        if settings.auto_daily_email and settings.owner_email:
+            channel_bits.append("email")
         action = await _create_action(
             session,
             shop_id=shop_id,
             user=user,
             kind=AgentActionKind.daily_summary_sms,
             mode=mode,
-            title="Daily sales SMS",
+            title="Daily sales summary",
             summary=(
-                f"Send owner SMS: sales ৳{summary.total_sales}, "
+                f"Send owner {' + '.join(channel_bits)}: sales ৳{summary.total_sales}, "
                 f"bills {summary.bill_count}."
             ),
             payload={
                 "to_phone": settings.owner_phone or "01711001100",
+                "to_email": settings.owner_email,
                 "total_sales": str(summary.total_sales),
                 "bill_count": summary.bill_count,
             },

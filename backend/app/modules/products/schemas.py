@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -42,6 +42,11 @@ class ProductCreate(BaseModel):
     unit: str = Field(default="pcs", max_length=40)
     tracks_expiry: bool = False
     description: str | None = None
+    image_base64: str | None = None
+    # Cost for profit: creates opening batch when opening_qty > 0
+    opening_cost_price: Decimal = Field(default=Decimal("0"), ge=0)
+    opening_qty: Decimal = Field(default=Decimal("0"), ge=0)
+    opening_expiry_date: date | None = None
     variants: list[VariantCreate] = Field(min_length=1)
 
 
@@ -52,6 +57,11 @@ class ProductUpdate(BaseModel):
     tracks_expiry: bool | None = None
     description: str | None = None
     is_active: bool | None = None
+    image_base64: str | None = None
+    # Optional first-variant price/barcode updates when confirming a photo match
+    barcode: str | None = Field(default=None, max_length=64)
+    retail_price: Decimal | None = Field(default=None, ge=0)
+    dealer_price: Decimal | None = Field(default=None, ge=0)
 
 
 class ProductResponse(BaseModel):
@@ -64,6 +74,8 @@ class ProductResponse(BaseModel):
     tracks_expiry: bool
     is_active: bool
     description: str | None
+    image_phash: str | None = None
+    image_thumb: str | None = None
     created_at: datetime
     variants: list[VariantResponse] = []
 
@@ -77,3 +89,31 @@ class ProductListResponse(BaseModel):
 
 class CategoryListResponse(BaseModel):
     categories: list[str]
+
+
+class ProductScanRequest(BaseModel):
+    image_base64: str = Field(min_length=32)
+
+
+class MatchedProductBrief(BaseModel):
+    id: UUID
+    name: str
+    category: str | None
+    unit: str
+    distance: int
+    image_thumb: str | None = None
+
+
+class ProductScanResponse(BaseModel):
+    provider: str
+    name: str
+    barcode: str | None = None
+    expiry_date: date | None = None
+    category_guess: str = "General"
+    retail_price: Decimal = Decimal("0")
+    dealer_price: Decimal = Decimal("0")
+    unit: str = "pcs"
+    tracks_expiry: bool = False
+    image_phash: str
+    matched_product: MatchedProductBrief | None = None
+    raw_notes: str | None = None

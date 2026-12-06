@@ -9,6 +9,7 @@ from app.models.enums import UserRole
 from app.models.user import User
 from app.modules.auth.deps import get_current_user, require_roles
 from app.modules.suppliers import service
+from app.modules.customers.schemas import PartyLedgerEntry
 from app.modules.suppliers.schemas import (
     SupplierCreate,
     SupplierPaymentCreate,
@@ -34,6 +35,15 @@ async def list_suppliers(
     user: Annotated[User, Depends(get_current_user)],
 ) -> list[SupplierResponse]:
     return await service.list_suppliers(session, user.shop_id)
+
+
+@router.get("/{supplier_id}/ledger", response_model=list[PartyLedgerEntry])
+async def supplier_ledger(
+    supplier_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> list[PartyLedgerEntry]:
+    return await service.supplier_ledger(session, user.shop_id, supplier_id)
 
 
 @router.post(

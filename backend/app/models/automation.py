@@ -75,3 +75,9 @@ class AutomationSettings(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, B
     auto_expiring_alerts: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     auto_reorder_draft: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     owner_phone: Mapped[str | None] = mapped_column(String(30))
+    owner_email: Mapped[str | None] = mapped_column(String(255))
+    # When alerts execute: notify owner via these channels
+    alert_sms: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    alert_email: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    auto_daily_email: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    auto_due_email: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

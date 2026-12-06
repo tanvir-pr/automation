@@ -49,3 +49,6 @@ uploads/
 # local deploy secrets
 **/_cron_secret.local
 
+
+**/_ssl_e2e.local.json
+

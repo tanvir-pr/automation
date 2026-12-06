@@ -353,29 +353,25 @@ export function LanguageSwitch({
   tone?: "light" | "dark";
 }) {
   const { lang, setLang } = useI18n();
-  const shell =
-    tone === "dark" ? "border-white/20 bg-transparent" : "border-[var(--line-strong)] bg-[var(--surface)]";
-  const active =
-    tone === "dark" ? "bg-white text-[var(--ink)]" : "bg-[var(--ink)] text-white";
-  const idle =
-    tone === "dark" ? "text-white/70 hover:bg-white/10" : "text-[var(--muted)] hover:bg-[var(--surface-2)]";
 
   return (
     <div
-      className={`inline-flex border text-xs font-medium ${shell} ${className}`}
+      className={`seg ${tone === "dark" ? "seg-on-dark" : ""} ${className}`}
       role="group"
       aria-label="Language"
     >
       <button
         type="button"
-        className={`px-2 py-1 ${lang === "en" ? active : idle}`}
+        className="seg-btn"
+        data-active={lang === "en"}
         onClick={() => setLang("en")}
       >
         EN
       </button>
       <button
         type="button"
-        className={`px-2 py-1 ${lang === "bn" ? active : idle}`}
+        className="seg-btn"
+        data-active={lang === "bn"}
         onClick={() => setLang("bn")}
       >
         বাং

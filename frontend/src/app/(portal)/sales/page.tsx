@@ -14,13 +14,42 @@ export default function SalesPage() {
   const [selected, setSelected] = useState<Sale | null>(null);
   const [receipt, setReceipt] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+  const [notifying, setNotifying] = useState(false);
 
   useEffect(() => {
     api
-      .sales(40)
+      .sales(100)
       .then(setSales)
       .catch((err) => setError(err.message || t("common.failed")));
   }, [t]);
+
+  function exportCsv() {
+    const rows = [
+      ["bill_no", "total", "discount", "created_at", "payments", "items"],
+      ...sales.map((s) => [
+        s.bill_no,
+        s.total,
+        s.discount,
+        s.created_at,
+        s.payments.map((p) => `${p.method}:${p.amount}`).join("|"),
+        s.items
+          .map(
+            (it) =>
+              `${it.product_name || it.variant_id.slice(0, 8)} x${it.qty}@${it.unit_price}`,
+          )
+          .join("; "),
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sales-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function lookup() {
     setError("");
@@ -43,6 +72,24 @@ export default function SalesPage() {
     }
   }
 
+  async function notifyBill(channel: "sms" | "email" | "whatsapp") {
+    if (!selected) return;
+    setNotifying(true);
+    setError("");
+    setMsg("");
+    try {
+      const r = await api.notifySale(selected.bill_no, { channels: [channel] });
+      if (channel === "whatsapp" && r.wa_url) {
+        window.open(r.wa_url, "_blank", "noopener,noreferrer");
+      }
+      setMsg(r.detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Notify failed");
+    } finally {
+      setNotifying(false);
+    }
+  }
+
   function printReceipt() {
     window.print();
   }
@@ -50,7 +97,15 @@ export default function SalesPage() {
   return (
     <div className="space-y-4">
       <div className="no-print space-y-4">
-        <PageHeader title={t("sales.title")} subtitle={t("sales.subtitle")} />
+        <PageHeader
+          title={t("sales.title")}
+          subtitle={t("sales.subtitle")}
+          actions={
+            <button className="btn btn-ghost" type="button" disabled={!sales.length} onClick={exportCsv}>
+              {bn ? "CSV এক্সপোর্ট" : "Export CSV"}
+            </button>
+          }
+        />
 
         <form
           className="panel toolbar p-4"
@@ -105,6 +160,13 @@ export default function SalesPage() {
                       <td className="text-[var(--muted)]">{new Date(s.created_at).toLocaleString()}</td>
                     </tr>
                   ))}
+                  {!sales.length ? (
+                    <tr>
+                      <td colSpan={3} className="py-8 text-center text-sm text-[var(--muted)]">
+                        {bn ? "এখনো বিক্রি নেই — POS থেকে শুরু করুন" : "No sales yet — start from POS"}
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </div>
@@ -126,7 +188,15 @@ export default function SalesPage() {
                   {selected.items.map((item) => (
                     <li key={item.id} className="list-row py-2">
                       <span>
-                        {item.qty} × {money(item.unit_price)}
+                        <span className="font-medium">
+                          {item.product_name || item.variant_id.slice(0, 8)}
+                          {item.variant_name && item.variant_name !== "Default"
+                            ? ` · ${item.variant_name}`
+                            : ""}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                          {item.qty} × {money(item.unit_price)}
+                        </span>
                       </span>
                       <span className="tabular-nums font-semibold">
                         {money(Number(item.qty) * Number(item.unit_price) - Number(item.discount))}
@@ -175,11 +245,36 @@ export default function SalesPage() {
                   <button className="btn btn-ghost" type="button" onClick={printReceipt}>
                     {t("sales.print")}
                   </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    disabled={notifying}
+                    onClick={() => void notifyBill("whatsapp")}
+                  >
+                    WhatsApp
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    disabled={notifying}
+                    onClick={() => void notifyBill("sms")}
+                  >
+                    SMS
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    disabled={notifying}
+                    onClick={() => void notifyBill("email")}
+                  >
+                    {bn ? "মেইল" : "Email"}
+                  </button>
                 </div>
+                {msg ? <Alert tone="ok">{msg}</Alert> : null}
                 <p className="text-xs text-[var(--muted)]">
                   {bn
-                    ? "প্রিন্টার থাকলে প্রিন্ট ডায়ালগ খুলবে; না থাকলে বাতিল করুন — সেল ঠিক থাকবে।"
-                    : "If a printer is connected, the print dialog opens; otherwise cancel — the sale stays saved."}
+                    ? "SMS/মেইল কাস্টমার ফোন·ইমেইল থেকে যায়। প্রিন্টার থাকলে প্রিন্ট ডায়ালগ খুলবে।"
+                    : "SMS/email use the linked customer phone·email. Print opens the system dialog if a printer is available."}
                 </p>
                 {receipt ? (
                   <pre className="overflow-auto rounded-[10px] border border-[var(--line)] bg-[var(--surface-2)] p-3 text-xs">

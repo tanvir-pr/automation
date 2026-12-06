@@ -13,14 +13,32 @@ from app.core.errors import BusinessRuleError, NotFoundError
 from app.models.billing import Invoice, InvoiceLine, PaymentOrder, Plan, UsageEvent
 from app.models.enums import InvoiceStatus, PaymentOrderStatus, ShopStatus, UsageKind
 from app.models.shop import Shop
+from app.modules.billing.entitlements import effective_features, shop_access_active
 from app.modules.billing.schemas import (
     BillingOverview,
     CheckoutResponse,
+    FeatureFlags,
     InvoiceResponse,
     PlanResponse,
     UsageSummaryLine,
 )
 from app.modules.billing.usage import current_billing_month
+
+
+def _days_remaining(shop: Shop) -> int | None:
+    from datetime import UTC, datetime
+
+    if shop.is_comped or shop.status == ShopStatus.free:
+        if shop.free_until is None:
+            return None
+        end = shop.free_until
+    else:
+        end = shop.access_ends_at or shop.trial_ends_at
+    if end is None:
+        return None
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=UTC)
+    return max(0, int((end - datetime.now(UTC)).total_seconds() // 86400))
 
 
 async def list_plans(session: AsyncSession) -> list[PlanResponse]:
@@ -105,12 +123,25 @@ async def get_overview(session: AsyncSession, shop: Shop, month: str | None = No
         .limit(1)
     )
 
+    feats = FeatureFlags(
+        pos=shop.feature_pos,
+        ai_chat=shop.feature_ai_chat,
+        rag=shop.feature_rag,
+        sms=shop.feature_sms,
+        mobile=shop.feature_mobile,
+        storefront=shop.feature_storefront,
+    )
     return BillingOverview(
         shop_id=shop.id,
         shop_name=shop.name,
         status=shop.status.value,
         is_comped=shop.is_comped,
         free_until=shop.free_until,
+        access_ends_at=shop.access_ends_at or shop.trial_ends_at,
+        access_active=shop_access_active(shop),
+        days_remaining=_days_remaining(shop),
+        features=feats,
+        features_effective=FeatureFlags(**effective_features(shop)),
         plan=PlanResponse.model_validate(plan) if plan else None,
         billing_month=billing_month,
         usage=usage_lines,
@@ -333,6 +364,18 @@ async def mark_order_paid(
         shop_row = await session.get(Shop, order.shop_id)
         if shop_row and shop_row.status in (ShopStatus.past_due, ShopStatus.trial):
             shop_row.status = ShopStatus.active
+        # Paying renews access by one month
+        if shop_row:
+            from datetime import UTC, datetime, timedelta
+
+            now = datetime.now(UTC)
+            base = shop_row.access_ends_at or shop_row.trial_ends_at or now
+            if base.tzinfo is None:
+                base = base.replace(tzinfo=UTC)
+            if base < now:
+                base = now
+            shop_row.access_ends_at = base + timedelta(days=settings.DEFAULT_TRIAL_DAYS)
+            shop_row.trial_ends_at = shop_row.access_ends_at
         # Receipt email (best-effort)
         if shop_row and shop_row.billing_email:
             try:

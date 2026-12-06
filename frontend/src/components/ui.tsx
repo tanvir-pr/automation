@@ -20,30 +20,53 @@ export function PageHeader({
   );
 }
 
+const TONE_COLOR: Record<string, string> = {
+  default: "var(--accent)",
+  accent: "var(--accent)",
+  warn: "var(--warn)",
+  danger: "var(--danger)",
+  ok: "var(--ok)",
+};
+
 export function StatCard({
   label,
   value,
   hint,
+  tone = "default",
 }: {
   label: string;
   value: string;
   hint?: string;
-  tone?: "default" | "accent" | "warn" | "danger";
+  tone?: "default" | "accent" | "warn" | "danger" | "ok";
 }) {
   return (
-    <article className="panel p-4">
-      <p className="text-[0.8125rem] text-[var(--muted)]">{label}</p>
-      <p className="stat-value mt-1.5">{value}</p>
+    <article
+      className="panel stat-card p-4"
+      style={{ ["--stat-tone" as string]: TONE_COLOR[tone] || TONE_COLOR.default }}
+    >
+      <p className="text-[0.78rem] font-semibold uppercase tracking-wide text-[var(--muted)]">
+        {label}
+      </p>
+      <p className="stat-value mt-2">{value}</p>
       {hint ? <p className="mt-1 text-xs text-[var(--muted)]">{hint}</p> : null}
     </article>
   );
 }
 
-export function EmptyState({ title, detail }: { title: string; detail?: string }) {
+export function EmptyState({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="empty">
-      <p>{title}</p>
-      {detail ? <p className="mt-1 text-[0.8125rem]">{detail}</p> : null}
+    <div className="empty-hero">
+      <strong>{title}</strong>
+      {detail ? <p className="mt-1 max-w-xs text-[0.8125rem]">{detail}</p> : null}
+      {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
 }

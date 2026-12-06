@@ -1,7 +1,8 @@
+import secrets
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,9 +17,12 @@ from app.modules.customers.schemas import (
     CollectionCreate,
     CustomerCreate,
     CustomerHistoryItem,
+    CustomerNotifyRequest,
+    CustomerNotifyResponse,
     CustomerResponse,
     CustomerUpdate,
     DueReminderResponse,
+    PartyLedgerEntry,
 )
 
 
@@ -64,6 +68,14 @@ async def get_customer_due(
     return Decimal(credited or 0) - Decimal(collected or 0)
 
 
+async def ensure_due_token(session: AsyncSession, customer: Customer) -> str:
+    if not customer.due_token:
+        customer.due_token = secrets.token_urlsafe(18)
+        await session.commit()
+        await session.refresh(customer)
+    return customer.due_token
+
+
 async def _to_response(
     session: AsyncSession, shop_id: UUID, customer: Customer
 ) -> CustomerResponse:
@@ -84,6 +96,7 @@ async def create_customer(
         credit_limit=data.credit_limit,
         offer_opt_in=data.offer_opt_in,
         loyalty_points=0,
+        due_token=secrets.token_urlsafe(18),
     )
     session.add(customer)
     try:
@@ -304,6 +317,68 @@ async def customer_history(
     ]
 
 
+async def customer_ledger(
+    session: AsyncSession, shop_id: UUID, customer_id: UUID
+) -> list[PartyLedgerEntry]:
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
+    if customer is None:
+        raise NotFoundError("Customer not found")
+
+    payments = (
+        await session.scalars(
+            select(Payment)
+            .where(
+                Payment.shop_id == shop_id,
+                Payment.customer_id == customer_id,
+                or_(
+                    and_(
+                        Payment.payment_type == PaymentType.sale,
+                        Payment.method == PaymentMethod.credit,
+                    ),
+                    Payment.payment_type == PaymentType.customer_collection,
+                ),
+            )
+            .order_by(Payment.created_at.asc(), Payment.id.asc())
+        )
+    ).all()
+
+    sale_ids = [p.sale_id for p in payments if p.sale_id]
+    bill_by_sale: dict = {}
+    if sale_ids:
+        sales = (await session.scalars(select(Sale).where(Sale.id.in_(sale_ids)))).all()
+        bill_by_sale = {s.id: s.bill_no for s in sales}
+
+    balance = Decimal("0")
+    entries: list[PartyLedgerEntry] = []
+    for p in payments:
+        if p.payment_type == PaymentType.sale:
+            delta = Decimal(p.amount)
+            kind = "credit"
+            label = "বাকি সেল"
+        else:
+            delta = -Decimal(p.amount)
+            kind = "collection"
+            label = "কালেকশন"
+        balance += delta
+        entries.append(
+            PartyLedgerEntry(
+                id=p.id,
+                kind=kind,
+                label=label,
+                bill_no=bill_by_sale.get(p.sale_id) if p.sale_id else None,
+                method=p.method.value if p.method else None,
+                amount=delta,
+                balance_after=balance,
+                created_at=p.created_at,
+                note=p.note,
+            )
+        )
+    entries.reverse()
+    return entries
+
+
 async def collect_due(
     session: AsyncSession, shop_id: UUID, customer_id: UUID, data: CollectionCreate, user: User
 ) -> CustomerResponse:
@@ -367,9 +442,37 @@ async def apply_loyalty(
     return redeem, earned, discount
 
 
+def _wa_url(phone: str, text: str) -> str:
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if digits.startswith("880"):
+        target = digits
+    elif digits.startswith("0"):
+        target = f"88{digits}"
+    elif len(digits) == 11:
+        target = f"88{digits}"
+    else:
+        target = digits
+    from urllib.parse import quote
+
+    return f"https://wa.me/{target}?text={quote(text)}"
+
+
+def _due_message(name: str, due: Decimal) -> str:
+    return (
+        f"প্রিয় {name}, আপনার বাকি টাকা {due} টাকা। "
+        f"অনুগ্রহ করে দোকানে পরিশোধ করুন।"
+    )
+
+
 async def send_due_reminders(
-    session: AsyncSession, shop_id: UUID
+    session: AsyncSession,
+    shop_id: UUID,
+    *,
+    send_sms_channel: bool = True,
+    send_email_channel: bool = True,
 ) -> list[DueReminderResponse]:
+    from app.integrations.notify import send_email, send_sms
+
     customers = (
         await session.scalars(select(Customer).where(Customer.shop_id == shop_id))
     ).all()
@@ -378,29 +481,130 @@ async def send_due_reminders(
         due = await get_customer_due(session, shop_id, customer.id)
         if due <= 0:
             continue
-        body = (
-            f"প্রিয় {customer.name}, আপনার বাকি টাকা {due} টাকা। "
-            f"অনুগ্রহ করে দোকানে পরিশোধ করুন।"
-        )
-        from app.integrations.notify import send_sms
+        body = _due_message(customer.name, due)
+        sms_sent = False
+        email_sent = False
+        sms_log_id = None
 
-        log = await send_sms(
-            session,
-            shop_id,
-            purpose=SmsPurpose.due_reminder,
-            to_phone=customer.phone,
-            body=body,
-            customer_id=customer.id,
-            meta={"due": str(due)},
-        )
+        if send_sms_channel and customer.phone:
+            log = await send_sms(
+                session,
+                shop_id,
+                purpose=SmsPurpose.due_reminder,
+                to_phone=customer.phone,
+                body=body,
+                customer_id=customer.id,
+                meta={"due": str(due)},
+            )
+            sms_sent = log.provider_status in ("sent", "mock_sent")
+            sms_log_id = log.id
+
+        if send_email_channel and customer.email and "@customer.local" not in customer.email:
+            await send_email(
+                session,
+                shop_id,
+                to_email=customer.email,
+                subject=f"বাকি রিমাইন্ডার · ৳{due}",
+                body=body,
+                customer_id=customer.id,
+                meta={"kind": "due_reminder", "due": str(due)},
+            )
+            email_sent = True
+
+        if not sms_sent and not email_sent:
+            continue
+
         results.append(
             DueReminderResponse(
                 customer_id=customer.id,
                 phone=customer.phone,
+                email=customer.email,
                 due=due,
-                sms_log_id=log.id,
+                sms_log_id=sms_log_id,
+                sms_sent=sms_sent,
+                email_sent=email_sent,
                 body=body,
             )
         )
     await session.commit()
     return results
+
+
+async def notify_customer(
+    session: AsyncSession,
+    shop_id: UUID,
+    customer_id: UUID,
+    data: CustomerNotifyRequest,
+) -> CustomerNotifyResponse:
+    from app.integrations.notify import send_email, send_sms
+
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == shop_id)
+    )
+    if customer is None:
+        raise NotFoundError("Customer not found")
+
+    channels = set(data.channels or ["sms"])
+    if data.kind == "due":
+        due = await get_customer_due(session, shop_id, customer.id)
+        if due <= 0:
+            raise BusinessRuleError("Customer has no outstanding due")
+        body = data.message.strip() if data.message else _due_message(customer.name, due)
+        subject = data.subject or f"বাকি রিমাইন্ডার · ৳{due}"
+    else:
+        if not (data.message or "").strip():
+            raise BusinessRuleError("Message required for custom notify")
+        body = data.message.strip()
+        subject = data.subject or "Dokan message"
+
+    bits: list[str] = []
+    sms_sent = False
+    email_sent = False
+    wa_url: str | None = None
+
+    if "sms" in channels:
+        if not customer.phone:
+            raise BusinessRuleError("Customer has no phone for SMS")
+        log = await send_sms(
+            session,
+            shop_id,
+            purpose=SmsPurpose.due_reminder if data.kind == "due" else SmsPurpose.other,
+            to_phone=customer.phone,
+            body=body,
+            customer_id=customer.id,
+            meta={"kind": data.kind, "channel": "sms"},
+        )
+        sms_sent = log.provider_status in ("sent", "mock_sent")
+        bits.append(f"SMS → {customer.phone}")
+
+    if "email" in channels:
+        if not customer.email:
+            raise BusinessRuleError("Customer has no email")
+        await send_email(
+            session,
+            shop_id,
+            to_email=customer.email,
+            subject=subject,
+            body=body,
+            customer_id=customer.id,
+            meta={"kind": data.kind, "channel": "email"},
+        )
+        email_sent = True
+        bits.append(f"Email → {customer.email}")
+
+    if "whatsapp" in channels:
+        if not customer.phone:
+            raise BusinessRuleError("Customer has no phone for WhatsApp")
+        wa_url = _wa_url(customer.phone, body)
+        bits.append("WhatsApp link ready")
+
+    if not bits:
+        raise BusinessRuleError("Pick at least one channel: sms, email, whatsapp")
+
+    await session.commit()
+    return CustomerNotifyResponse(
+        sms_sent=sms_sent,
+        email_sent=email_sent,
+        wa_url=wa_url,
+        detail=" · ".join(bits),
+    )

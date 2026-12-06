@@ -21,5 +21,6 @@ class Customer(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     credit_limit: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0, nullable=False)
     offer_opt_in: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     loyalty_points: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    due_token: Mapped[str | None] = mapped_column(String(48), unique=True, index=True)
 
     sales = relationship("Sale", back_populates="customer")

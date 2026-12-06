@@ -5,12 +5,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.db.session import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 from app.modules.auth.deps import require_roles
 from app.modules.ops import service
 from app.modules.ops.schemas import (
+    CatalogImportCommitRequest,
+    CatalogImportPreview,
     CsvImportRequest,
     DailySmsResponse,
     OcrInvoiceRequest,
@@ -49,12 +52,37 @@ async def import_csv(
 ) -> PurchaseResponse:
     try:
         return await service.import_purchase_csv(session, user, body)
-    except Exception as exc:  # surface unexpected errors for ops tooling
-        from app.core.errors import AppError
-
+    except Exception as exc:
         if isinstance(exc, AppError):
             raise
         raise AppError(f"CSV import failed: {exc}", status_code=500, code="csv_import_error") from exc
+
+
+@router.post("/purchases/import-file/preview", response_model=CatalogImportPreview)
+async def import_file_preview(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    file: UploadFile = File(...),
+) -> CatalogImportPreview:
+    content = await file.read()
+    if not content:
+        raise AppError("Empty file", status_code=400, code="empty_file")
+    return await service.preview_catalog_import(
+        session, user, file.filename or "upload.csv", content
+    )
+
+
+@router.post(
+    "/purchases/import-file/commit",
+    response_model=PurchaseResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def import_file_commit(
+    body: CatalogImportCommitRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+) -> PurchaseResponse:
+    return await service.commit_catalog_import(session, user, body)
 
 
 @router.post("/purchases/import-csv-file", response_model=PurchaseResponse, status_code=status.HTTP_201_CREATED)
@@ -66,6 +94,7 @@ async def import_csv_file(
     invoice_date: Annotated[str, Form()],
     file: UploadFile = File(...),
 ) -> PurchaseResponse:
+    """Legacy path — prefer preview + commit. Still barcode-only CSV."""
     raw = (await file.read()).decode("utf-8", errors="ignore")
     lines = service.parse_csv_text(raw)
     return await service.import_purchase_csv(

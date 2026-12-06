@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 const LINKS = [
   { href: "/platform", label: "Overview" },
   { href: "/platform/shops", label: "Shops" },
+  { href: "/platform/category-requests", label: "Category apps" },
 ];
 
 export function PlatformShell({ children }: { children: ReactNode }) {

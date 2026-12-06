@@ -2,24 +2,33 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from openpyxl import load_workbook
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.errors import BusinessRuleError, NotFoundError
-from app.integrations.notify import send_sms
+from app.integrations.notify import send_email, send_sms
 from app.models.customer import Customer
 from app.models.enums import SmsPurpose
-from app.models.product import ProductVariant
+from app.models.product import Product, ProductVariant
+from app.models.shop import Shop
 from app.models.user import User
+from app.modules.ops.import_rules import HEADER_ALIASES, rules_for
 from app.modules.ops.schemas import (
+    CatalogImportCommitRequest,
+    CatalogImportPreview,
+    CatalogImportRow,
     CsvImportLine,
     CsvImportRequest,
     DailySmsResponse,
@@ -29,17 +38,35 @@ from app.modules.ops.schemas import (
     OfferSendRequest,
     OfferSendResult,
 )
+from app.modules.products.schemas import ProductCreate, ProductUpdate, VariantCreate
+from app.modules.products import service as products_service
 from app.modules.reports.service import sales_summary as report_sales_summary
-from app.modules.stock.schemas import PurchaseCreate, PurchaseLineCreate
+from app.modules.stock.schemas import PurchaseCreate, PurchaseLineCreate, PurchaseResponse
 from app.modules.stock.service import create_purchase
 
 
 async def send_daily_summary_sms(
     session: AsyncSession, user: User, to_phone: str | None = None
 ) -> DailySmsResponse:
+    """Back-compat wrapper — prefers SMS only."""
+    return await send_daily_summary(
+        session, user, to_phone=to_phone, via_sms=True, via_email=False
+    )
+
+
+async def send_daily_summary(
+    session: AsyncSession,
+    user: User,
+    *,
+    to_phone: str | None = None,
+    to_email: str | None = None,
+    via_sms: bool = True,
+    via_email: bool = False,
+) -> DailySmsResponse:
     today = date.today()
     summary = await report_sales_summary(session, user.shop_id, today, today)
-    phone = (to_phone or "").strip() or "01711001100"
+    phone = (to_phone or "").strip() or None
+    email_addr = (to_email or "").strip() or None
 
     body = (
         f"Dokan daily: sales ৳{summary.total_sales}, "
@@ -48,16 +75,45 @@ async def send_daily_summary_sms(
         f"bills {summary.bill_count}, cash ৳{summary.cash}, "
         f"bKash ৳{summary.bkash}, Nagad ৳{summary.nagad}, credit ৳{summary.credit}."
     )
-    log = await send_sms(
-        session,
-        user.shop_id,
-        purpose=SmsPurpose.daily_summary,
-        to_phone=phone,
-        body=body,
-        meta={"from_date": str(today), "to_date": str(today)},
-    )
+    sms_log_id = None
+    sms_sent = False
+    email_sent = False
+
+    if via_sms:
+        if not phone:
+            phone = "01711001100"
+        log = await send_sms(
+            session,
+            user.shop_id,
+            purpose=SmsPurpose.daily_summary,
+            to_phone=phone,
+            body=body,
+            meta={"from_date": str(today), "to_date": str(today), "opt_in": True},
+        )
+        sms_log_id = log.id
+        sms_sent = log.provider_status in ("sent", "mock_sent")
+
+    if via_email and email_addr:
+        await send_email(
+            session,
+            user.shop_id,
+            to_email=email_addr,
+            subject=f"Dokan daily · {today}",
+            body=body,
+            meta={"kind": "daily_summary", "from_date": str(today)},
+        )
+        email_sent = True
+
     await session.commit()
-    return DailySmsResponse(sent=True, to_phone=phone, body=body, sms_log_id=log.id)
+    return DailySmsResponse(
+        sent=sms_sent or email_sent,
+        to_phone=phone,
+        to_email=email_addr,
+        body=body,
+        sms_log_id=sms_log_id,
+        sms_sent=sms_sent,
+        email_sent=email_sent,
+    )
 
 
 async def send_offers(
@@ -69,24 +125,53 @@ async def send_offers(
     if data.only_opt_in:
         stmt = stmt.where(Customer.offer_opt_in.is_(True))
     customers = (await session.scalars(stmt)).all()
+    channels = {c.lower() for c in (data.channels or ["sms"])}
     sent = 0
     skipped = 0
+    sms_count = 0
+    email_count = 0
     for c in customers:
-        if not c.phone:
+        did = False
+        if "sms" in channels and c.phone:
+            await send_sms(
+                session,
+                shop_id,
+                purpose=SmsPurpose.offer,
+                to_phone=c.phone,
+                body=data.message,
+                customer_id=c.id,
+                meta={"area": c.area},
+            )
+            sms_count += 1
+            did = True
+        if (
+            "email" in channels
+            and c.email
+            and "@customer.local" not in (c.email or "")
+        ):
+            await send_email(
+                session,
+                shop_id,
+                to_email=c.email,
+                subject="Dokan offer",
+                body=data.message,
+                customer_id=c.id,
+                meta={"area": c.area, "kind": "offer"},
+            )
+            email_count += 1
+            did = True
+        if did:
+            sent += 1
+        else:
             skipped += 1
-            continue
-        await send_sms(
-            session,
-            shop_id,
-            purpose=SmsPurpose.offer,
-            to_phone=c.phone,
-            body=data.message,
-            customer_id=c.id,
-            meta={"area": c.area},
-        )
-        sent += 1
     await session.commit()
-    return OfferSendResult(sent_count=sent, skipped=skipped, sample_body=data.message)
+    return OfferSendResult(
+        sent_count=sent,
+        skipped=skipped,
+        sample_body=data.message,
+        sms_count=sms_count,
+        email_count=email_count,
+    )
 
 
 async def import_purchase_csv(
@@ -251,3 +336,411 @@ def parse_csv_text(csv_text: str) -> list[CsvImportLine]:
     if not lines:
         raise BusinessRuleError("CSV has no data rows")
     return lines
+
+
+def _norm_header(h: str) -> str | None:
+    key = re.sub(r"\s+", " ", (h or "").strip().lower())
+    key = key.replace("_", " ")
+    # also try underscore form
+    alias = HEADER_ALIASES.get(key) or HEADER_ALIASES.get(key.replace(" ", "_"))
+    return alias
+
+
+def _cell_str(v: object) -> str | None:
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    s = str(v).strip()
+    return s or None
+
+
+def _parse_table_rows(headers: list[str], data_rows: list[list[object]]) -> list[dict[str, str]]:
+    mapped: list[str | None] = [_norm_header(h) for h in headers]
+    if not any(mapped):
+        raise BusinessRuleError(
+            "No recognizable headers. Use: name, barcode, qty, cost_price, retail_price, …"
+        )
+    out: list[dict[str, str]] = []
+    for raw in data_rows:
+        if not any(_cell_str(c) for c in raw):
+            continue
+        row: dict[str, str] = {}
+        for idx, key in enumerate(mapped):
+            if not key or idx >= len(raw):
+                continue
+            val = _cell_str(raw[idx])
+            if val is not None:
+                row[key] = val
+        if row:
+            out.append(row)
+    if not out:
+        raise BusinessRuleError("File has no data rows")
+    return out
+
+
+def parse_import_bytes(filename: str, content: bytes) -> list[dict[str, str]]:
+    name = (filename or "").lower()
+    if name.endswith((".xlsx", ".xlsm")):
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        ws = wb.active
+        rows_iter = ws.iter_rows(values_only=True)
+        try:
+            header_row = next(rows_iter)
+        except StopIteration as exc:
+            raise BusinessRuleError("Excel sheet is empty") from exc
+        headers = [str(c) if c is not None else "" for c in header_row]
+        data = [list(r) for r in rows_iter]
+        wb.close()
+        return _parse_table_rows(headers, data)
+
+    # CSV / TSV / text
+    text = content.decode("utf-8-sig", errors="ignore")
+    sample = text[:4096]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+    reader = csv.reader(io.StringIO(text), dialect)
+    rows = list(reader)
+    if not rows:
+        raise BusinessRuleError("CSV is empty")
+    headers = rows[0]
+    # Legacy format without headers: barcode,qty,cost[,expiry]
+    if _norm_header(headers[0] or "") is None and len(headers) >= 3:
+        legacy: list[dict[str, str]] = []
+        for parts in rows:
+            if not parts or not str(parts[0]).strip():
+                continue
+            if str(parts[0]).strip().lower() in ("barcode", "name", "product"):
+                continue
+            row = {
+                "barcode": str(parts[0]).strip(),
+                "qty": str(parts[1]).strip() if len(parts) > 1 else "",
+                "cost_price": str(parts[2]).strip() if len(parts) > 2 else "",
+            }
+            if len(parts) > 3 and str(parts[3]).strip():
+                row["expiry_date"] = str(parts[3]).strip()
+            legacy.append(row)
+        if not legacy:
+            raise BusinessRuleError("CSV has no data rows")
+        return legacy
+    return _parse_table_rows(headers, rows[1:])
+
+
+def _parse_dec(raw: str | None) -> Decimal | None:
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        cleaned = re.sub(r"[^\d.\-]", "", str(raw))
+        return Decimal(cleaned) if cleaned not in ("", "-", ".", "-.") else None
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _parse_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    s = str(raw).strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        return None
+
+
+def required_columns_for(business_type) -> list[str]:
+    rules = rules_for(business_type)
+    cols = ["name", "qty", "cost_price"]
+    if rules.require_barcode:
+        cols.append("barcode")
+    if rules.require_retail:
+        cols.append("retail_price")
+    if rules.require_dealer:
+        cols.append("dealer_price")
+    if rules.require_cost:
+        # product cost already covered by cost_price for purchase
+        pass
+    if rules.require_expiry:
+        cols.append("expiry_date")
+    cols.extend(rules.required_attrs)
+    # unique preserve order
+    seen: set[str] = set()
+    out: list[str] = []
+    for c in cols:
+        if c not in seen:
+            seen.add(c)
+            out.append(c)
+    return out
+
+
+def optional_columns_for(business_type) -> list[str]:
+    opts = [
+        "barcode",
+        "unit",
+        "category",
+        "retail_price",
+        "dealer_price",
+        "expiry_date",
+        "size",
+        "color",
+        "pack",
+        "grade",
+        "spec",
+    ]
+    req = set(required_columns_for(business_type))
+    return [c for c in opts if c not in req]
+
+
+async def preview_catalog_import(
+    session: AsyncSession, user: User, filename: str, content: bytes
+) -> CatalogImportPreview:
+    shop = await session.get(Shop, user.shop_id)
+    if shop is None:
+        raise NotFoundError("Shop not found")
+    rules = rules_for(shop.business_type)
+    raw_rows = parse_import_bytes(filename, content)
+    required = required_columns_for(shop.business_type)
+    optional = [c for c in optional_columns_for(shop.business_type) if c not in required]
+
+    validated: list[CatalogImportRow] = []
+    for i, data in enumerate(raw_rows, start=2):  # 1-based header → data from row 2
+        errors: list[str] = []
+        name = (data.get("name") or "").strip() or None
+        barcode = (data.get("barcode") or "").strip() or None
+        qty_s = data.get("qty")
+        cost_s = data.get("cost_price")
+        retail_s = data.get("retail_price")
+        dealer_s = data.get("dealer_price")
+        expiry_s = data.get("expiry_date")
+        unit = (data.get("unit") or "").strip() or None
+        category = (data.get("category") or "").strip() or None
+        attrs = {
+            "size": (data.get("size") or "").strip() or None,
+            "color": (data.get("color") or "").strip() or None,
+            "pack": (data.get("pack") or "").strip() or None,
+            "grade": (data.get("grade") or "").strip() or None,
+            "spec": (data.get("spec") or "").strip() or None,
+        }
+
+        if not name and not barcode:
+            errors.append("name or barcode required")
+        if not name:
+            errors.append("name is required")
+
+        qty = _parse_dec(qty_s)
+        if qty is None or qty <= 0:
+            errors.append("qty must be a number > 0")
+        cost = _parse_dec(cost_s)
+        if cost is None or cost < 0:
+            errors.append("cost_price is required")
+        if rules.require_cost and (cost is None):
+            errors.append("cost_price is required for this shop type")
+
+        retail = _parse_dec(retail_s)
+        dealer = _parse_dec(dealer_s)
+        if rules.require_retail and retail is None:
+            errors.append("retail_price (sell price) is required")
+        if rules.require_dealer and dealer is None:
+            errors.append("dealer_price is required")
+        if rules.require_barcode and not barcode:
+            errors.append("barcode is required")
+
+        expiry = _parse_date(expiry_s)
+        if expiry_s and expiry is None:
+            errors.append("expiry_date must be YYYY-MM-DD")
+        if rules.require_expiry and expiry is None:
+            errors.append("expiry_date is required")
+
+        for attr in rules.required_attrs:
+            if not attrs.get(attr):
+                errors.append(f"{attr} is required")
+
+        matched_variant: ProductVariant | None = None
+        matched_product: Product | None = None
+        if barcode:
+            matched_variant = await session.scalar(
+                select(ProductVariant)
+                .options(selectinload(ProductVariant.product))
+                .where(
+                    ProductVariant.shop_id == user.shop_id,
+                    ProductVariant.barcode == barcode,
+                    ProductVariant.is_active.is_(True),
+                )
+            )
+            if matched_variant:
+                matched_product = matched_variant.product
+        if matched_variant is None and name:
+            matched_product = await session.scalar(
+                select(Product).where(
+                    Product.shop_id == user.shop_id,
+                    func.lower(Product.name) == name.lower(),
+                    Product.is_active.is_(True),
+                )
+            )
+            if matched_product:
+                matched_variant = await session.scalar(
+                    select(ProductVariant)
+                    .where(
+                        ProductVariant.product_id == matched_product.id,
+                        ProductVariant.is_active.is_(True),
+                    )
+                    .order_by(ProductVariant.created_at.asc())
+                    .limit(1)
+                )
+
+        action = "update" if matched_variant else "create"
+        ok = len(errors) == 0
+        if not ok:
+            action = "skip"
+
+        validated.append(
+            CatalogImportRow(
+                row_number=i,
+                name=name,
+                barcode=barcode,
+                qty=qty_s,
+                cost_price=cost_s,
+                retail_price=retail_s,
+                dealer_price=dealer_s,
+                expiry_date=expiry.isoformat() if expiry else expiry_s,
+                unit=unit or rules.default_unit,
+                category=category or rules.default_category,
+                size=attrs["size"],
+                color=attrs["color"],
+                pack=attrs["pack"],
+                grade=attrs["grade"],
+                spec=attrs["spec"],
+                action=action,
+                matched_variant_id=matched_variant.id if matched_variant else None,
+                matched_product_id=matched_product.id if matched_product else None,
+                errors=errors,
+                ok=ok,
+            )
+        )
+
+    valid = sum(1 for r in validated if r.ok)
+    invalid = len(validated) - valid
+    return CatalogImportPreview(
+        business_type=shop.business_type.value,
+        required_columns=required,
+        optional_columns=optional,
+        total_rows=len(validated),
+        valid_rows=valid,
+        invalid_rows=invalid,
+        can_import=invalid == 0 and valid > 0,
+        rows=validated,
+    )
+
+
+def _variant_label(row: CatalogImportRow) -> str:
+    parts = [p for p in [row.size, row.color, row.pack, row.grade, row.spec] if p]
+    return " / ".join(parts) if parts else "Default"
+
+
+async def commit_catalog_import(
+    session: AsyncSession, user: User, body: CatalogImportCommitRequest
+) -> PurchaseResponse:
+    if any(not r.ok for r in body.rows):
+        raise BusinessRuleError("Import blocked: fix every missing/invalid field first")
+    if not body.rows:
+        raise BusinessRuleError("No rows to import")
+
+    shop = await session.get(Shop, user.shop_id)
+    if shop is None:
+        raise NotFoundError("Shop not found")
+    rules = rules_for(shop.business_type)
+
+    purchase_lines: list[PurchaseLineCreate] = []
+
+    for row in body.rows:
+        qty = _parse_dec(row.qty)
+        cost = _parse_dec(row.cost_price)
+        retail = _parse_dec(row.retail_price) or Decimal("0")
+        dealer = _parse_dec(row.dealer_price) or Decimal("0")
+        expiry = _parse_date(row.expiry_date)
+        assert qty is not None and cost is not None
+
+        if row.matched_variant_id:
+            variant = await session.scalar(
+                select(ProductVariant)
+                .options(selectinload(ProductVariant.product))
+                .where(
+                    ProductVariant.id == row.matched_variant_id,
+                    ProductVariant.shop_id == user.shop_id,
+                )
+            )
+            if variant is None:
+                raise NotFoundError(f"Variant missing for row {row.row_number}")
+            product = variant.product
+            upd = ProductUpdate(
+                name=(row.name or product.name).strip(),
+                category=(row.category or product.category or rules.default_category).strip(),
+                unit=(row.unit or product.unit or rules.default_unit).strip(),
+                tracks_expiry=True if expiry or rules.require_expiry else product.tracks_expiry,
+            )
+            if row.barcode:
+                upd.barcode = row.barcode
+            if row.retail_price is not None and str(row.retail_price).strip() != "":
+                upd.retail_price = retail
+            if row.dealer_price is not None and str(row.dealer_price).strip() != "":
+                upd.dealer_price = dealer
+            await products_service.update_product(session, user.shop_id, product.id, upd)
+            # update_product commits — re-fetch variant id still valid
+            purchase_lines.append(
+                PurchaseLineCreate(
+                    variant_id=variant.id,
+                    qty=qty,
+                    cost_price=cost,
+                    expiry_date=expiry,
+                )
+            )
+        else:
+            created = await products_service.create_product(
+                session,
+                user.shop_id,
+                ProductCreate(
+                    name=(row.name or "").strip(),
+                    category=(row.category or rules.default_category).strip(),
+                    unit=(row.unit or rules.default_unit).strip(),
+                    tracks_expiry=bool(expiry) or rules.require_expiry,
+                    opening_cost_price=Decimal("0"),
+                    opening_qty=Decimal("0"),
+                    variants=[
+                        VariantCreate(
+                            name=_variant_label(row),
+                            barcode=row.barcode,
+                            retail_price=retail,
+                            dealer_price=dealer,
+                            low_stock_threshold=Decimal("0"),
+                        )
+                    ],
+                ),
+            )
+            v0 = created.variants[0]
+            purchase_lines.append(
+                PurchaseLineCreate(
+                    variant_id=v0.id,
+                    qty=qty,
+                    cost_price=cost,
+                    expiry_date=expiry,
+                )
+            )
+
+    return await create_purchase(
+        session,
+        user.shop_id,
+        PurchaseCreate(
+            supplier_id=body.supplier_id,
+            invoice_no=body.invoice_no,
+            invoice_date=body.invoice_date,
+            lines=purchase_lines,
+        ),
+        user,
+    )

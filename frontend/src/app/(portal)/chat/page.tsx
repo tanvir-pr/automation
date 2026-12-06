@@ -77,25 +77,45 @@ export default function ChatPage() {
     <div className="flex h-[calc(100vh-5.5rem)] flex-col gap-3">
       <PageHeader title={t("chat.title")} subtitle={t("chat.subtitle")} />
 
-      <div className="flex flex-wrap gap-1.5">
-        {suggestions.map((s) => (
-          <button
-            key={s}
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => void send(s)}
-            disabled={busy}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-
       <section className="panel flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 space-y-3 overflow-y-auto p-3 md:p-4">
           {history.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[var(--muted)]">{t("chat.empty")}</p>
-          ) : null}
+            <div className="empty-hero">
+              <strong>{t("chat.empty")}</strong>
+              <p className="mt-1 max-w-sm text-sm">
+                {lang === "bn"
+                  ? "স্টক, বিক্রি বা বাকি — নিচে ট্যাপ করে শুরু করুন।"
+                  : "Ask about stock, sales, or dues — or tap a prompt below."}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+                {suggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => void send(s)}
+                    disabled={busy}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {suggestions.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className="filter-chip"
+                  onClick={() => void send(s)}
+                  disabled={busy}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
           {history.map((m, idx) =>
             m.role === "user" ? (
               <article key={`${m.role}-${idx}`} className="chat-bubble-user text-sm leading-relaxed">
@@ -107,11 +127,20 @@ export default function ChatPage() {
               </article>
             ),
           )}
-          {busy ? <p className="text-sm text-[var(--muted)]">{t("chat.thinking")}</p> : null}
+          {busy ? (
+            <p className="flex items-center gap-2 text-sm text-[var(--muted)]">
+              <span className="thinking" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+              {t("chat.thinking")}
+            </p>
+          ) : null}
           <div ref={endRef} />
         </div>
 
-        <form onSubmit={onSubmit} className="flex gap-2 border-t border-[var(--line)] p-2.5">
+        <form onSubmit={onSubmit} className="chat-composer">
           <input
             className="field"
             value={input}

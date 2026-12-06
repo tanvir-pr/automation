@@ -13,9 +13,12 @@ from app.modules.customers.schemas import (
     CollectionCreate,
     CustomerCreate,
     CustomerHistoryItem,
+    CustomerNotifyRequest,
+    CustomerNotifyResponse,
     CustomerResponse,
     CustomerUpdate,
     DueReminderResponse,
+    PartyLedgerEntry,
 )
 
 router = APIRouter(prefix="/api/v1/customers", tags=["customers"])
@@ -88,6 +91,34 @@ async def customer_history(
     return await service.customer_history(session, user.shop_id, customer_id)
 
 
+@router.get("/{customer_id}/ledger", response_model=list[PartyLedgerEntry])
+async def customer_ledger(
+    customer_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> list[PartyLedgerEntry]:
+    return await service.customer_ledger(session, user.shop_id, customer_id)
+
+
+@router.post("/{customer_id}/due-link")
+async def ensure_due_link(
+    customer_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> dict[str, str]:
+    from sqlalchemy import select
+    from app.models.customer import Customer
+    from app.core.errors import NotFoundError
+
+    customer = await session.scalar(
+        select(Customer).where(Customer.id == customer_id, Customer.shop_id == user.shop_id)
+    )
+    if customer is None:
+        raise NotFoundError("Customer not found")
+    token = await service.ensure_due_token(session, customer)
+    return {"due_token": token}
+
+
 @router.post("/{customer_id}/collections", response_model=CustomerResponse)
 async def collect_due(
     customer_id: UUID,
@@ -96,3 +127,15 @@ async def collect_due(
     user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))],
 ) -> CustomerResponse:
     return await service.collect_due(session, user.shop_id, customer_id, body, user)
+
+
+@router.post("/{customer_id}/notify", response_model=CustomerNotifyResponse)
+async def notify_customer(
+    customer_id: UUID,
+    body: CustomerNotifyRequest,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[
+        User, Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff))
+    ],
+) -> CustomerNotifyResponse:
+    return await service.notify_customer(session, user.shop_id, customer_id, body)

@@ -69,9 +69,19 @@ class StockMovementResponse(BaseModel):
     created_at: datetime
 
 
+class BatchStockRow(BaseModel):
+    batch_id: UUID
+    initial_qty: Decimal
+    current_qty: Decimal
+    cost_price: Decimal
+    expiry_date: date | None
+    created_at: datetime | None = None
+
+
 class VariantStockResponse(BaseModel):
     variant_id: UUID
     current_stock: Decimal
+    batches: list[BatchStockRow] = []
 
 
 class StockCountLineCreate(BaseModel):

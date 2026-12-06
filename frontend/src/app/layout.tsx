@@ -5,13 +5,18 @@ import { ThemeProvider } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Dokan Assistant",
-  description: "Admin & manager portal for stationery POS + AI assistant",
+  title: "Dokan — Shop POS + AI",
+  description: "POS, stock, dues, and AI helper for stationery and general stores",
 };
+
+const THEME_BOOT = `(function(){try{var t=localStorage.getItem("dokan_theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);var l=localStorage.getItem("dokan_lang");if(l==="en"||l==="bn")document.documentElement.lang=l==="bn"?"bn":"en";}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="bn" data-theme="light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body>
         <ThemeProvider>
           <LanguageProvider>

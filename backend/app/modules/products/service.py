@@ -1,23 +1,50 @@
-from decimal import Decimal
+from __future__ import annotations
+
+import json
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
+import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError
-from app.models.product import Product, ProductVariant
+from app.models.enums import StockMovementType
+from app.models.product import Batch, Product, ProductVariant
+from app.models.stock import StockMovement
+from app.modules.products.imaging import (
+    average_hash_hex,
+    hamming_distance,
+    make_thumb_data_url,
+    mock_scan_from_image,
+)
 from app.modules.products.schemas import (
+    MatchedProductBrief,
     ProductCreate,
     ProductListResponse,
     ProductResponse,
+    ProductScanRequest,
+    ProductScanResponse,
     ProductUpdate,
     VariantCreate,
     VariantResponse,
     VariantUpdate,
 )
 from app.modules.stock.helpers import get_variant_stock
+
+MATCH_HAMMING_MAX = 10
+
+
+def _apply_image(product: Product, image_base64: str | None) -> None:
+    if not image_base64:
+        return
+    product.image_phash = average_hash_hex(image_base64)
+    product.image_thumb = make_thumb_data_url(image_base64)
 
 
 async def _variant_response(session: AsyncSession, variant: ProductVariant) -> VariantResponse:
@@ -82,6 +109,7 @@ async def create_product(
         description=data.description,
         is_active=True,
     )
+    _apply_image(product, data.image_base64)
     for v in data.variants:
         product.variants.append(
             ProductVariant(
@@ -95,6 +123,38 @@ async def create_product(
             )
         )
     session.add(product)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("Barcode already exists or variant name duplicated") from exc
+
+    # Opening stock + cost → batch used for FIFO profit
+    if data.opening_qty and data.opening_qty > 0 and product.variants:
+        v0 = product.variants[0]
+        batch = Batch(
+            shop_id=shop_id,
+            variant_id=v0.id,
+            purchase_invoice_id=None,
+            initial_qty=data.opening_qty,
+            cost_price=data.opening_cost_price,
+            expiry_date=data.opening_expiry_date,
+        )
+        session.add(batch)
+        await session.flush()
+        session.add(
+            StockMovement(
+                shop_id=shop_id,
+                variant_id=v0.id,
+                batch_id=batch.id,
+                movement_type=StockMovementType.adjustment,
+                qty=data.opening_qty,
+                ref_type="opening_stock",
+                ref_id=product.id,
+                note="Opening stock on product create",
+            )
+        )
+
     try:
         await session.commit()
     except IntegrityError as exc:
@@ -177,11 +237,152 @@ async def update_product(
     if product is None:
         raise NotFoundError("Product not found")
 
-    for field, value in data.model_dump(exclude_unset=True).items():
+    payload = data.model_dump(exclude_unset=True)
+    image_b64 = payload.pop("image_base64", None)
+    barcode = payload.pop("barcode", None)
+    retail_price = payload.pop("retail_price", None)
+    dealer_price = payload.pop("dealer_price", None)
+    for field, value in payload.items():
         setattr(product, field, value)
-    await session.commit()
+    if image_b64:
+        _apply_image(product, image_b64)
+    if product.variants:
+        v0 = product.variants[0]
+        if barcode is not None:
+            v0.barcode = barcode.strip() or None
+        if retail_price is not None:
+            v0.retail_price = retail_price
+        if dealer_price is not None:
+            v0.dealer_price = dealer_price
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("Barcode already exists or variant name duplicated") from exc
     await session.refresh(product, attribute_names=["variants"])
     return await _product_response(session, product)
+
+
+async def _find_image_match(
+    session: AsyncSession, shop_id: UUID, phash: str
+) -> MatchedProductBrief | None:
+    rows = (
+        await session.scalars(
+            select(Product).where(
+                Product.shop_id == shop_id,
+                Product.is_active.is_(True),
+                Product.image_phash.is_not(None),
+            )
+        )
+    ).all()
+    best: Product | None = None
+    best_d = 999
+    for p in rows:
+        d = hamming_distance(phash, p.image_phash or "")
+        if d < best_d:
+            best_d = d
+            best = p
+    if best is None or best_d > MATCH_HAMMING_MAX:
+        return None
+    return MatchedProductBrief(
+        id=best.id,
+        name=best.name,
+        category=best.category,
+        unit=best.unit,
+        distance=best_d,
+        image_thumb=best.image_thumb,
+    )
+
+
+def _parse_decimal(raw: object) -> Decimal:
+    try:
+        cleaned = re.sub(r"[^\d.]", "", str(raw))
+        return Decimal(cleaned) if cleaned else Decimal("0")
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+
+
+async def scan_product(
+    session: AsyncSession, shop_id: UUID, data: ProductScanRequest
+) -> ProductScanResponse:
+    phash = average_hash_hex(data.image_base64)
+    matched = await _find_image_match(session, shop_id, phash)
+
+    draft = mock_scan_from_image(data.image_base64)
+    provider = "mock"
+
+    if settings.LLM_API_KEY and settings.LLM_BASE_URL:
+        prompt = (
+            "Extract product packaging label fields as JSON object with keys: "
+            "name, barcode, expiry_date (YYYY-MM-DD or null), category_guess, "
+            "retail_price, dealer_price, unit, tracks_expiry (bool). "
+            "Return ONLY JSON.\n"
+            "This is a product package photo for a stationery/general store."
+        )
+        # Prefer text-only multimodal if provider accepts image URL in content parts
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        img = data.image_base64.strip()
+        if not img.startswith("data:"):
+            img = f"data:image/jpeg;base64,{img}"
+        content.append({"type": "image_url", "image_url": {"url": img}})
+        payload = {
+            "model": settings.LLM_MODEL or "gemini-2.0-flash",
+            "messages": [{"role": "user", "content": content}],
+        }
+        url = f"{settings.LLM_BASE_URL.rstrip('/')}/chat/completions"
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {settings.LLM_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+            if resp.status_code < 400:
+                msg = resp.json()["choices"][0]["message"]["content"] or "{}"
+                m = re.search(r"\{.*\}", msg, re.S)
+                obj = json.loads(m.group(0) if m else msg)
+                exp = obj.get("expiry_date")
+                exp_d = date.fromisoformat(exp) if exp else None
+                draft = {
+                    "name": str(obj.get("name") or draft["name"]),
+                    "barcode": obj.get("barcode"),
+                    "expiry_date": exp_d,
+                    "category_guess": str(obj.get("category_guess") or "General"),
+                    "retail_price": str(_parse_decimal(obj.get("retail_price"))),
+                    "dealer_price": str(_parse_decimal(obj.get("dealer_price"))),
+                    "unit": str(obj.get("unit") or "pcs"),
+                    "tracks_expiry": bool(obj.get("tracks_expiry") or bool(exp_d)),
+                    "raw_notes": "llm_vision",
+                    "image_phash": phash,
+                }
+                provider = "openai_compatible"
+        except Exception:
+            provider = "mock"
+
+    exp = draft.get("expiry_date")
+    if isinstance(exp, str):
+        try:
+            exp = date.fromisoformat(exp)
+        except ValueError:
+            exp = None
+
+    return ProductScanResponse(
+        provider=provider,
+        name=str(draft.get("name") or "Scanned product"),
+        barcode=draft.get("barcode"),
+        expiry_date=exp if isinstance(exp, date) or exp is None else None,
+        category_guess=str(draft.get("category_guess") or DEFAULT_CATEGORY),
+        retail_price=_parse_decimal(draft.get("retail_price")),
+        dealer_price=_parse_decimal(draft.get("dealer_price")),
+        unit=str(draft.get("unit") or "pcs"),
+        tracks_expiry=bool(draft.get("tracks_expiry")),
+        image_phash=phash,
+        matched_product=matched,
+        raw_notes=draft.get("raw_notes"),
+    )
 
 
 async def deactivate_product(
@@ -229,6 +430,44 @@ async def add_variant(
         raise ConflictError("Barcode already exists or variant name duplicated") from exc
     await session.refresh(variant)
     return await _variant_response(session, variant)
+
+
+async def generate_barcode(
+    session: AsyncSession, shop_id: UUID, variant_id: UUID
+) -> VariantResponse:
+    """Assign a unique shop-scoped Code128-friendly barcode if missing."""
+    import secrets
+
+    variant = await session.scalar(
+        select(ProductVariant).where(
+            ProductVariant.id == variant_id,
+            ProductVariant.shop_id == shop_id,
+        )
+    )
+    if variant is None:
+        raise NotFoundError("Variant not found")
+    if variant.barcode:
+        return await _variant_response(session, variant)
+
+    for _ in range(12):
+        # 12-digit numeric code (EAN-like without checksum enforcement)
+        code = f"2{secrets.randbelow(10**11):011d}"
+        exists = await session.scalar(
+            select(ProductVariant.id).where(
+                ProductVariant.shop_id == shop_id, ProductVariant.barcode == code
+            )
+        )
+        if exists:
+            continue
+        variant.barcode = code
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            continue
+        await session.refresh(variant)
+        return await _variant_response(session, variant)
+    raise ConflictError("Could not generate unique barcode")
 
 
 async def update_variant(

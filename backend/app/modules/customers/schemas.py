@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -54,6 +55,7 @@ class CustomerResponse(BaseModel):
     credit_limit: Decimal
     offer_opt_in: bool
     loyalty_points: int = 0
+    due_token: str | None = None
     created_at: datetime
     current_due: Decimal = Decimal("0")
 
@@ -65,6 +67,18 @@ class CustomerHistoryItem(BaseModel):
     created_at: datetime
 
 
+class PartyLedgerEntry(BaseModel):
+    id: UUID
+    kind: str  # credit | collection
+    label: str
+    bill_no: str | None = None
+    method: str | None = None
+    amount: Decimal  # signed: + due up, − due down
+    balance_after: Decimal
+    created_at: datetime
+    note: str | None = None
+
+
 class CollectionCreate(BaseModel):
     amount: Decimal = Field(gt=0)
     method: str = Field(default="cash")
@@ -74,10 +88,29 @@ class CollectionCreate(BaseModel):
 
 class DueReminderResponse(BaseModel):
     customer_id: UUID
-    phone: str
+    phone: str | None = None
+    email: str | None = None
     due: Decimal
-    sms_log_id: UUID
+    sms_log_id: UUID | None = None
+    sms_sent: bool = False
+    email_sent: bool = False
     body: str
+
+
+class CustomerNotifyRequest(BaseModel):
+    channels: list[Literal["sms", "email", "whatsapp"]] = Field(
+        default_factory=lambda: ["sms"]
+    )
+    kind: Literal["due", "custom"] = "due"
+    message: str | None = Field(default=None, max_length=500)
+    subject: str | None = Field(default=None, max_length=200)
+
+
+class CustomerNotifyResponse(BaseModel):
+    sms_sent: bool = False
+    email_sent: bool = False
+    wa_url: str | None = None
+    detail: str
 
 
 # ৳1000 purchase → 5 points; redeem 1 point = ৳1; minimum redeem 100

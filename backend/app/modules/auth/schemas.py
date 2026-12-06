@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.models.enums import ShopStatus, UserRole
+from app.models.enums import BusinessType, ShopStatus, UserRole
 
 
 class SignupShopRequest(BaseModel):
@@ -13,6 +13,35 @@ class SignupShopRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+    business_type: BusinessType = BusinessType.grocery
+
+
+class BusinessTypeChangeApplyRequest(BaseModel):
+    requested_type: BusinessType
+    reason: str = Field(min_length=10, max_length=1000)
+
+
+class BusinessTypeChangeRequestResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    shop_id: UUID
+    current_type: BusinessType
+    requested_type: BusinessType
+    reason: str
+    status: str
+    admin_note: str | None = None
+    created_at: datetime
+    reviewed_at: datetime | None = None
+
+
+class UpdateShopProfileRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+    logo_url: str | None = Field(default=None, max_length=400_000)
+    clear_logo: bool = False
 
 
 class InviteStaffRequest(BaseModel):
@@ -52,6 +81,10 @@ class ShopBrief(BaseModel):
     name: str
     slug: str
     status: ShopStatus
+    business_type: BusinessType = BusinessType.grocery
+    phone: str | None = None
+    address: str | None = None
+    logo_url: str | None = None
 
 
 class UserResponse(BaseModel):

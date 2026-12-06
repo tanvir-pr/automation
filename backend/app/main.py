@@ -15,12 +15,15 @@ from app.modules.automation.router import router as automation_router
 from app.modules.billing.router import router as billing_router
 from app.modules.branches.router import router as branches_router
 from app.modules.chat.router import router as chat_router
+from app.modules.commerce.router import router as commerce_router
 from app.modules.commissions.router import router as commissions_router
 from app.modules.customers.router import router as customers_router
+from app.modules.expenses.router import router as expenses_router
 from app.modules.logistics.router import router as logistics_router
 from app.modules.ops.router import router as ops_router
 from app.modules.platform.router import router as platform_router
 from app.modules.products.router import router as products_router
+from app.modules.public_api.router import router as public_router
 from app.modules.reports.router import router as reports_router
 from app.modules.sales.router import returns_router, router as sales_router
 from app.modules.shifts.router import router as shifts_router
@@ -96,10 +99,13 @@ app.add_middleware(McpApiKeyMiddleware)
 app.include_router(auth_router)
 app.include_router(billing_router)
 app.include_router(platform_router)
+app.include_router(public_router)
+app.include_router(commerce_router)
 app.include_router(products_router)
 app.include_router(suppliers_router)
 app.include_router(purchases_router)
 app.include_router(stock_router)
+app.include_router(expenses_router)
 app.include_router(customers_router)
 app.include_router(sales_router)
 app.include_router(returns_router)

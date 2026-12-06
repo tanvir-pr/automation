@@ -43,6 +43,7 @@ class Sale(UUIDPrimaryKeyMixin, ShopScopedMixin, TimestampMixin, Base):
     points_discount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=0, nullable=False)
     points_redeemed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    public_token: Mapped[str | None] = mapped_column(String(48), unique=True, index=True)
 
     customer = relationship("Customer", back_populates="sales")
     user = relationship("User")

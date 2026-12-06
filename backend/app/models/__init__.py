@@ -3,9 +3,12 @@
 from app.models.automation import AgentAction, AutomationSettings
 from app.models.billing import Invoice, InvoiceLine, PaymentOrder, Plan, Subscription, UsageEvent
 from app.models.branch import Branch
+from app.models.business_type_request import BusinessTypeChangeRequest
+from app.models.commerce import Coupon, Quotation, QuotationItem
 from app.models.commission import CommissionEntry, CommissionRule
 from app.models.customer import Customer
 from app.models.enums import ShopStatus
+from app.models.expense import ExpenseCategory, ShopExpense
 from app.models.logistics import Delivery, Van
 from app.models.product import Batch, Product, ProductVariant
 from app.models.sales import Payment, Return, Sale, SaleItem
@@ -21,21 +24,27 @@ __all__ = [
     "AutomationSettings",
     "Batch",
     "Branch",
+    "BusinessTypeChangeRequest",
     "CashClosing",
     "CommissionEntry",
     "CommissionRule",
+    "Coupon",
     "Customer",
     "Delivery",
     "EmailLog",
     "Invoice",
     "InvoiceLine",
     "KnowledgeChunk",
+    "ExpenseCategory",
+    "ShopExpense",
     "Payment",
     "PaymentOrder",
     "Plan",
     "Product",
     "ProductVariant",
     "PurchaseInvoice",
+    "Quotation",
+    "QuotationItem",
     "ReceiptLog",
     "Return",
     "Sale",

@@ -4,23 +4,41 @@ import type {
   AutomationSettings,
   BillingOverview,
   Branch,
+  BusinessTypeChangeRequest,
+  CatalogImportPreview,
+  CatalogImportRow,
   ChatResponse,
+  ExpenseCategoryItem,
+  ExpenseCategoryList,
+  ExpenseSummary,
+  InventoryValuation,
+  ShopExpense,
+  ShopFinanceSnapshot,
   ChatTurn,
+  Coupon,
+  CouponPreview,
   Customer,
   CustomerHistoryItem,
   Delivery,
+  DueReminderResult,
+  NotifyResult,
+  PartyLedgerEntry,
+  Quotation,
   ExpiringItem,
   Invoice,
   LowStockItem,
   Plan,
+  PlatformBusinessTypeChangeRequest,
   PlatformShop,
   PlatformStats,
   Product,
   Purchase,
   Sale,
+  Variant,
   SalesSummary,
   Shift,
   ShiftSummary,
+  ShiftsToday,
   Supplier,
   User,
   Van,
@@ -97,6 +115,8 @@ export const api = {
     email: string;
     password: string;
     phone?: string;
+    address?: string;
+    business_type?: string;
   }) =>
     request<{ access_token: string; token_type: string }>(
       "/api/v1/auth/signup-shop",
@@ -105,6 +125,44 @@ export const api = {
     ),
 
   me: () => request<User>("/api/v1/auth/me"),
+
+  applyBusinessTypeChange: (requested_type: string, reason: string) =>
+    request<BusinessTypeChangeRequest>("/api/v1/auth/business-type-change-requests", {
+      method: "POST",
+      body: JSON.stringify({ requested_type, reason }),
+    }),
+
+  myBusinessTypeChangeRequests: () =>
+    request<BusinessTypeChangeRequest[]>("/api/v1/auth/business-type-change-requests"),
+
+  updateShopProfile: (body: {
+    name?: string;
+    phone?: string;
+    address?: string;
+    logo_url?: string | null;
+    clear_logo?: boolean;
+  }) =>
+    request<User>("/api/v1/auth/shop-profile", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  inviteStaff: (body: { name?: string; email: string; role: "staff" | "manager" }) =>
+    request<{
+      email: string;
+      role: string;
+      token: string;
+      expires_at: string;
+      invite_url_hint: string;
+    }>("/api/v1/auth/invite", { method: "POST", body: JSON.stringify(body) }),
+
+  acceptInvite: (body: { token: string; name: string; password: string }) =>
+    request<{ access_token: string; token_type: string }>("/api/v1/auth/accept-invite", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  shopStaff: () => request<User[]>("/api/v1/auth/staff"),
 
   salesSummary: (from: string, to: string) =>
     request<SalesSummary>(
@@ -126,7 +184,7 @@ export const api = {
       `/api/v1/reports/seasonal?season=${encodeURIComponent(season)}`,
     ),
 
-  products: (q?: string, lowStock?: boolean, category?: string, pageSize = 100) => {
+  products: (q?: string, lowStock?: boolean, category?: string, pageSize = 500) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (lowStock) params.set("low_stock", "true");
@@ -139,6 +197,87 @@ export const api = {
 
   productCategories: () =>
     request<{ categories: string[] }>("/api/v1/products/meta/categories"),
+
+  createProduct: (body: {
+    name: string;
+    category?: string;
+    unit?: string;
+    tracks_expiry?: boolean;
+    description?: string;
+    image_base64?: string;
+    opening_cost_price?: string | number;
+    opening_qty?: string | number;
+    opening_expiry_date?: string | null;
+    variants: {
+      name: string;
+      barcode?: string | null;
+      retail_price: string | number;
+      dealer_price: string | number;
+      low_stock_threshold?: string | number;
+    }[];
+  }) =>
+    request<Product>("/api/v1/products", { method: "POST", body: JSON.stringify(body) }),
+
+  updateProduct: (
+    productId: string,
+    body: {
+      name?: string;
+      category?: string;
+      unit?: string;
+      tracks_expiry?: boolean;
+      description?: string;
+      image_base64?: string;
+      barcode?: string | null;
+      retail_price?: string | number;
+      dealer_price?: string | number;
+    },
+  ) =>
+    request<Product>(`/api/v1/products/${productId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  updateVariant: (
+    variantId: string,
+    body: {
+      name?: string;
+      barcode?: string | null;
+      retail_price?: string | number;
+      dealer_price?: string | number;
+      low_stock_threshold?: string | number;
+      is_active?: boolean;
+    },
+  ) =>
+    request<Variant>(`/api/v1/products/variants/${variantId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  scanProduct: (image_base64: string) =>
+    request<{
+      provider: string;
+      name: string;
+      barcode: string | null;
+      expiry_date: string | null;
+      category_guess: string;
+      retail_price: string;
+      dealer_price: string;
+      unit: string;
+      tracks_expiry: boolean;
+      image_phash: string;
+      matched_product: {
+        id: string;
+        name: string;
+        category: string | null;
+        unit: string;
+        distance: number;
+        image_thumb: string | null;
+      } | null;
+      raw_notes: string | null;
+    }>("/api/v1/products/scan", {
+      method: "POST",
+      body: JSON.stringify({ image_base64 }),
+    }),
 
   customers: (area?: string) => {
     const q = area ? `?area=${encodeURIComponent(area)}` : "";
@@ -161,6 +300,12 @@ export const api = {
   customerHistory: (id: string) =>
     request<CustomerHistoryItem[]>(`/api/v1/customers/${id}/history`),
 
+  customerLedger: (id: string) =>
+    request<PartyLedgerEntry[]>(`/api/v1/customers/${id}/ledger`),
+
+  ensureDueLink: (id: string) =>
+    request<{ due_token: string }>(`/api/v1/customers/${id}/due-link`, { method: "POST" }),
+
   collectDue: (id: string, body: unknown) =>
     request<Customer>(`/api/v1/customers/${id}/collections`, {
       method: "POST",
@@ -168,7 +313,21 @@ export const api = {
     }),
 
   dueReminders: () =>
-    request("/api/v1/customers/due-reminders/run", { method: "POST" }),
+    request<DueReminderResult[]>("/api/v1/customers/due-reminders/run", { method: "POST" }),
+
+  notifyCustomer: (
+    id: string,
+    body: {
+      channels: ("sms" | "email" | "whatsapp")[];
+      kind?: "due" | "custom";
+      message?: string;
+      subject?: string;
+    },
+  ) =>
+    request<NotifyResult>(`/api/v1/customers/${id}/notify`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   sales: (limit = 30) => request<Sale[]>(`/api/v1/sales?limit=${limit}`),
 
@@ -181,6 +340,19 @@ export const api = {
       { method: "POST" },
     ),
 
+  notifySale: (
+    billNo: string,
+    body: {
+      channels: ("sms" | "email" | "whatsapp")[];
+      phone?: string | null;
+      email?: string | null;
+    },
+  ) =>
+    request<NotifyResult>(
+      `/api/v1/sales/by-bill/${encodeURIComponent(billNo)}/notify`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
   createSale: (body: unknown) =>
     request<Sale>("/api/v1/sales", { method: "POST", body: JSON.stringify(body) }),
 
@@ -189,6 +361,9 @@ export const api = {
 
   createStockCount: (body: unknown) =>
     request("/api/v1/stock/counts", { method: "POST", body: JSON.stringify(body) }),
+
+  adjustStock: (body: unknown) =>
+    request("/api/v1/stock/adjustments", { method: "POST", body: JSON.stringify(body) }),
 
   suppliers: () => request<Supplier[]>("/api/v1/suppliers"),
 
@@ -201,10 +376,160 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  supplierLedger: (id: string) =>
+    request<PartyLedgerEntry[]>(`/api/v1/suppliers/${id}/ledger`),
+
+  coupons: () => request<Coupon[]>(`/api/v1/coupons`),
+
+  createCoupon: (body: unknown) =>
+    request<Coupon>("/api/v1/coupons", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  updateCoupon: (id: string, body: { is_active?: boolean; usage_limit?: number | null }) =>
+    request<Coupon>(`/api/v1/coupons/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  previewCoupon: (code: string, bill: string | number) =>
+    request<CouponPreview>(
+      `/api/v1/coupons/preview?code=${encodeURIComponent(code)}&bill=${encodeURIComponent(String(bill))}`,
+    ),
+
+  createCustomer: (body: {
+    name: string;
+    phone: string;
+    email: string;
+    area?: string | null;
+    credit_limit?: string | number;
+    offer_opt_in?: boolean;
+  }) =>
+    request<Customer>("/api/v1/customers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  deactivateProduct: (productId: string) =>
+    request<Product>(`/api/v1/products/${productId}`, { method: "DELETE" }),
+
+  quotations: () => request<Quotation[]>("/api/v1/quotations"),
+
+  createQuotation: (body: unknown) =>
+    request<Quotation>("/api/v1/quotations", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  convertQuotation: (id: string, body: unknown) =>
+    request<Sale>(`/api/v1/quotations/${id}/convert`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  generateBarcode: (variantId: string) =>
+    request(`/api/v1/products/variants/${variantId}/generate-barcode`, { method: "POST" }),
+
+  publicBill: (token: string) =>
+    request(`/api/v1/public/bill/${encodeURIComponent(token)}`),
+
+  publicDue: (token: string) =>
+    request(`/api/v1/public/due/${encodeURIComponent(token)}`),
+
   purchases: () => request<Purchase[]>("/api/v1/purchases"),
+
+  purchase: (id: string) => request<Purchase>(`/api/v1/purchases/${id}`),
 
   createPurchase: (body: unknown) =>
     request<Purchase>("/api/v1/purchases", { method: "POST", body: JSON.stringify(body) }),
+
+  variantStock: (variantId: string) =>
+    request<{
+      variant_id: string;
+      current_stock: string;
+      batches: {
+        batch_id: string;
+        initial_qty: string;
+        current_qty: string;
+        cost_price: string;
+        expiry_date: string | null;
+        created_at?: string | null;
+      }[];
+    }>(`/api/v1/stock/variants/${variantId}`),
+
+  expenseCategories: () => request<ExpenseCategoryList>("/api/v1/expenses/categories"),
+
+  createExpenseCategory: (body: { label_en: string; label_bn?: string; code?: string }) =>
+    request<ExpenseCategoryItem>("/api/v1/expenses/categories", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  deleteExpenseCategory: (id: string) =>
+    request<void>(`/api/v1/expenses/categories/${id}`, { method: "DELETE" }),
+
+  expenses: (fromDate?: string, toDate?: string, category?: string) => {
+    const q = new URLSearchParams();
+    if (fromDate) q.set("from_date", fromDate);
+    if (toDate) q.set("to_date", toDate);
+    if (category) q.set("category", category);
+    const qs = q.toString();
+    return request<ShopExpense[]>(`/api/v1/expenses${qs ? `?${qs}` : ""}`);
+  },
+
+  createExpense: (body: {
+    category: string;
+    title: string;
+    amount: string | number;
+    expense_date: string;
+    payment_method?: string;
+    note?: string;
+  }) =>
+    request<ShopExpense>("/api/v1/expenses", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  createInventoryLoss: (body: {
+    variant_id: string;
+    qty: string | number;
+    reason: string;
+    expense_date: string;
+    note?: string;
+  }) =>
+    request<ShopExpense>("/api/v1/expenses/inventory-loss", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  updateExpense: (
+    id: string,
+    body: Partial<{
+      category: string;
+      title: string;
+      amount: string | number;
+      expense_date: string;
+      payment_method: string;
+      note: string;
+    }>,
+  ) =>
+    request<ShopExpense>(`/api/v1/expenses/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  deleteExpense: (id: string) =>
+    request<void>(`/api/v1/expenses/${id}`, { method: "DELETE" }),
+
+  expenseSummary: (fromDate: string, toDate: string) =>
+    request<ExpenseSummary>(
+      `/api/v1/expenses/summary?from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`,
+    ),
+
+  inventoryValue: () => request<InventoryValuation>("/api/v1/expenses/inventory-value"),
+
+  financeSnapshot: () => request<ShopFinanceSnapshot>("/api/v1/expenses/finance-snapshot"),
 
   openShift: (openingCash: string) =>
     request<Shift>("/api/v1/shifts/open", {
@@ -213,6 +538,8 @@ export const api = {
     }),
 
   myOpenShift: () => request<Shift | null>("/api/v1/shifts/mine/open"),
+
+  shiftsToday: () => request<ShiftsToday>("/api/v1/shifts/today"),
 
   shiftSummary: (id: string) => request<ShiftSummary>(`/api/v1/shifts/${id}/summary`),
 
@@ -223,6 +550,9 @@ export const api = {
     }),
 
   branches: () => request<Branch[]>("/api/v1/branches"),
+
+  createBranch: (body: { name: string; code?: string | null; address?: string | null; phone?: string | null }) =>
+    request<Branch>("/api/v1/branches", { method: "POST", body: JSON.stringify(body) }),
 
   vans: () => request<Van[]>("/api/v1/logistics/vans"),
 
@@ -260,6 +590,26 @@ export const api = {
 
   importCsv: (body: unknown) =>
     request<Purchase>("/api/v1/ops/purchases/import-csv", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  previewPurchaseImportFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<CatalogImportPreview>("/api/v1/ops/purchases/import-file/preview", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  commitPurchaseImportFile: (body: {
+    supplier_id: string;
+    invoice_no: string;
+    invoice_date: string;
+    rows: CatalogImportRow[];
+  }) =>
+    request<Purchase>("/api/v1/ops/purchases/import-file/commit", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -361,6 +711,53 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status }),
     }),
+
+  platformExtendAccess: (shopId: string, days: number) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/extend-access`, {
+      method: "POST",
+      body: JSON.stringify({ days }),
+    }),
+
+  platformSetFeatures: (
+    shopId: string,
+    features: Partial<{
+      pos: boolean;
+      ai_chat: boolean;
+      rag: boolean;
+      sms: boolean;
+      mobile: boolean;
+      storefront: boolean;
+    }>,
+  ) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/features`, {
+      method: "PATCH",
+      body: JSON.stringify(features),
+    }),
+
+  platformSetBusinessType: (shopId: string, business_type: string, admin_note?: string) =>
+    request<PlatformShop>(`/api/v1/platform/shops/${shopId}/business-type`, {
+      method: "POST",
+      body: JSON.stringify({ business_type, admin_note }),
+    }),
+
+  platformBusinessTypeRequests: (status = "pending") => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<PlatformBusinessTypeChangeRequest[]>(
+      `/api/v1/platform/business-type-change-requests${qs}`,
+    );
+  },
+
+  platformReviewBusinessTypeRequest: (
+    requestId: string,
+    body: { approve: boolean; admin_note?: string },
+  ) =>
+    request<PlatformBusinessTypeChangeRequest>(
+      `/api/v1/platform/business-type-change-requests/${requestId}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 
   platformShopInvoices: (shopId: string) =>
     request<Invoice[]>(`/api/v1/platform/shops/${shopId}/invoices`),

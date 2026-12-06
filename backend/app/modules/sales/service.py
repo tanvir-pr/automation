@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -24,6 +25,9 @@ from app.modules.sales.schemas import (
     ReturnCreate,
     ReturnResponse,
     SaleCreate,
+    SaleItemResponse,
+    SaleNotifyRequest,
+    SaleNotifyResponse,
     SaleResponse,
 )
 from app.modules.stock.helpers import allocate_fifo
@@ -33,15 +37,41 @@ def _bill_no() -> str:
     return f"BILL-{datetime.now(UTC).strftime('%Y%m%d%H%M%S%f')}"
 
 
+_SALE_LOAD = (
+    selectinload(Sale.items).selectinload(SaleItem.variant).selectinload(ProductVariant.product),
+    selectinload(Sale.payments),
+)
+
+
 async def _load_sale(session: AsyncSession, shop_id: UUID, sale_id: UUID) -> Sale:
     sale = await session.scalar(
         select(Sale)
         .where(Sale.id == sale_id, Sale.shop_id == shop_id)
-        .options(selectinload(Sale.items), selectinload(Sale.payments))
+        .options(*_SALE_LOAD)
     )
     if sale is None:
         raise NotFoundError("Sale not found")
     return sale
+
+
+def _sale_items(sale: Sale) -> list[SaleItemResponse]:
+    rows: list[SaleItemResponse] = []
+    for item in sale.items:
+        variant = getattr(item, "variant", None)
+        product = getattr(variant, "product", None) if variant is not None else None
+        rows.append(
+            SaleItemResponse(
+                id=item.id,
+                variant_id=item.variant_id,
+                batch_id=item.batch_id,
+                qty=item.qty,
+                unit_price=item.unit_price,
+                discount=item.discount,
+                product_name=getattr(product, "name", None),
+                variant_name=getattr(variant, "name", None),
+            )
+        )
+    return rows
 
 
 def _sale_response(
@@ -71,8 +101,9 @@ def _sale_response(
         points_discount=pts_disc,
         points_redeemed=pts_red,
         total=sale.total,
+        public_token=getattr(sale, "public_token", None),
         created_at=sale.created_at,
-        items=sale.items,
+        items=_sale_items(sale),
         payments=[
             {
                 "id": p.id,
@@ -198,7 +229,13 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
                 }
             )
 
-    if data.discount > subtotal:
+    from app.modules.commerce import service as commerce_service
+
+    coupon_disc, coupon = await commerce_service.resolve_coupon_discount(
+        session, shop_id, data.coupon_code, subtotal
+    )
+    bill_discount = data.discount + coupon_disc
+    if bill_discount > subtotal:
         raise BusinessRuleError("Bill discount exceeds subtotal")
 
     customer = await customers_service.resolve_customer_for_sale(
@@ -210,7 +247,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         name=data.customer_name,
     )
 
-    bill_after_discount = subtotal - data.discount
+    bill_after_discount = subtotal - bill_discount
     points_redeemed = 0
     points_earned = 0
     points_discount = Decimal("0")
@@ -244,9 +281,11 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         if customer is None:
             raise BusinessRuleError("Credit sale needs a customer (phone + email)")
         due = await get_customer_due(session, shop_id, customer.id)
-        if due + credit_amount > customer.credit_limit:
+        # credit_limit 0 = unlimited (common for BD bakir until shop sets a cap)
+        limit = customer.credit_limit or Decimal("0")
+        if limit > 0 and due + credit_amount > limit:
             raise BusinessRuleError(
-                f"Credit limit exceeded (due {due}, limit {customer.credit_limit})"
+                f"Credit limit exceeded (due {due}, limit {limit})"
             )
 
     if customer is not None:
@@ -266,7 +305,8 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         branch_id=data.branch_id or user.branch_id,
         device_id=data.device_id,
         subtotal=subtotal,
-        discount=data.discount,
+        discount=bill_discount,
+        public_token=secrets.token_urlsafe(18),
         points_discount=points_discount,
         points_redeemed=points_redeemed,
         total=total,
@@ -326,11 +366,13 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
     payload = {
         "bill_no": sale.bill_no,
         "subtotal": str(subtotal),
-        "bill_discount": str(data.discount),
+        "bill_discount": str(bill_discount),
+        "coupon_code": data.coupon_code,
         "points_discount": str(points_discount),
         "points_redeemed": points_redeemed,
         "total": str(total),
-        "discount": str(data.discount),
+        "discount": str(bill_discount),
+        "public_token": sale.public_token,
         "items": [
             {
                 "variant_id": str(r["variant_id"]),
@@ -344,7 +386,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
         "loyalty": loyalty_info.model_dump(mode="json") if loyalty_info else None,
         "reconciliation": {
             "subtotal": str(subtotal),
-            "minus_bill_discount": str(data.discount),
+            "minus_bill_discount": str(bill_discount),
             "minus_points_discount": str(points_discount),
             "equals_payable": str(total),
             "payments_sum": str(paid),
@@ -359,6 +401,7 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
             payload=payload,
         )
     )
+    await commerce_service.bump_coupon_use(session, coupon)
 
     try:
         await session.commit()
@@ -375,7 +418,7 @@ async def list_sales(session: AsyncSession, shop_id: UUID, limit: int = 50) -> l
         await session.scalars(
             select(Sale)
             .where(Sale.shop_id == shop_id)
-            .options(selectinload(Sale.items), selectinload(Sale.payments))
+            .options(*_SALE_LOAD)
             .order_by(Sale.created_at.desc())
             .limit(limit)
         )
@@ -387,11 +430,103 @@ async def get_sale_by_bill(session: AsyncSession, shop_id: UUID, bill_no: str) -
     sale = await session.scalar(
         select(Sale)
         .where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
-        .options(selectinload(Sale.items), selectinload(Sale.payments))
+        .options(*_SALE_LOAD)
     )
     if sale is None:
         raise NotFoundError("Sale not found")
     return _sale_response(sale)
+
+
+async def notify_sale(
+    session: AsyncSession, shop_id: UUID, bill_no: str, data: SaleNotifyRequest
+) -> SaleNotifyResponse:
+    """Resend invoice via SMS / email, or return a WhatsApp share URL."""
+    from urllib.parse import quote
+
+    from app.integrations.notify import send_email, send_sms
+    from app.models.enums import SmsPurpose
+
+    sale = await session.scalar(
+        select(Sale)
+        .where(Sale.bill_no == bill_no, Sale.shop_id == shop_id)
+        .options(*_SALE_LOAD)
+    )
+    if sale is None:
+        raise NotFoundError("Sale not found")
+
+    customer = None
+    if sale.customer_id:
+        customer = await session.get(Customer, sale.customer_id)
+
+    phone = (data.phone or (customer.phone if customer else None) or "").strip() or None
+    email = (data.email or (customer.email if customer else None) or "").strip() or None
+    channels = set(data.channels or ["sms", "email"])
+
+    body = (
+        f"Dokan invoice {sale.bill_no}: subtotal ৳{sale.subtotal}, "
+        f"bill discount ৳{sale.discount}, payable ৳{sale.total}. "
+        f"Thank you for your purchase."
+    )
+    bits: list[str] = []
+    sms_sent = False
+    email_sent = False
+    wa_url: str | None = None
+
+    if "sms" in channels:
+        if not phone:
+            raise BusinessRuleError("No phone for SMS — pass phone or link a customer")
+        log = await send_sms(
+            session,
+            shop_id,
+            purpose=SmsPurpose.other,
+            to_phone=phone,
+            body=body,
+            customer_id=sale.customer_id,
+            meta={"kind": "invoice_resend", "bill_no": sale.bill_no},
+        )
+        sms_sent = log.provider_status in ("sent", "mock_sent")
+        bits.append(f"SMS → {phone}")
+
+    if "email" in channels:
+        if not email or "@customer.local" in email:
+            raise BusinessRuleError("No real email for invoice — pass email or link a customer")
+        await send_email(
+            session,
+            shop_id,
+            to_email=email,
+            subject=f"Invoice {sale.bill_no}",
+            body=body,
+            customer_id=sale.customer_id,
+            meta={"kind": "invoice_resend", "bill_no": sale.bill_no},
+        )
+        email_sent = True
+        bits.append(f"Email → {email}")
+
+    if "whatsapp" in channels:
+        if not phone:
+            raise BusinessRuleError("No phone for WhatsApp")
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if digits.startswith("880"):
+            target = digits
+        elif digits.startswith("0"):
+            target = f"88{digits}"
+        elif len(digits) == 11:
+            target = f"88{digits}"
+        else:
+            target = digits
+        wa_url = f"https://wa.me/{target}?text={quote(body)}"
+        bits.append("WhatsApp link ready")
+
+    if not bits:
+        raise BusinessRuleError("Pick at least one channel: sms, email, whatsapp")
+
+    await session.commit()
+    return SaleNotifyResponse(
+        sms_sent=sms_sent,
+        email_sent=email_sent,
+        wa_url=wa_url,
+        detail=" · ".join(bits),
+    )
 
 
 async def reprint_receipt(

@@ -12,6 +12,11 @@ class AutomationSettingsResponse(BaseModel):
     auto_expiring_alerts: bool
     auto_reorder_draft: bool
     owner_phone: str | None = None
+    owner_email: str | None = None
+    alert_sms: bool = True
+    alert_email: bool = True
+    auto_daily_email: bool = False
+    auto_due_email: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -24,6 +29,11 @@ class AutomationSettingsUpdate(BaseModel):
     auto_expiring_alerts: bool | None = None
     auto_reorder_draft: bool | None = None
     owner_phone: str | None = None
+    owner_email: str | None = None
+    alert_sms: bool | None = None
+    alert_email: bool | None = None
+    auto_daily_email: bool | None = None
+    auto_due_email: bool | None = None
 
 
 class AgentActionResponse(BaseModel):

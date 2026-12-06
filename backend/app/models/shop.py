@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.enums import ShopStatus
+from app.models.enums import BusinessType, ShopStatus
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
@@ -15,6 +15,13 @@ class Shop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    business_type: Mapped[BusinessType] = mapped_column(
+        Enum(BusinessType, name="business_type", values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        default=BusinessType.grocery,
+        server_default="grocery",
+        index=True,
+    )
     status: Mapped[ShopStatus] = mapped_column(
         Enum(ShopStatus, name="shop_status", values_callable=lambda x: [e.value for e in x]),
         nullable=False,
@@ -28,10 +35,19 @@ class Shop(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     free_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_comped: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Per-shop feature toggles (platform admin can flip any)
+    feature_pos: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    feature_ai_chat: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    feature_rag: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    feature_sms: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    feature_mobile: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    feature_storefront: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     billing_email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))
+    address: Mapped[str | None] = mapped_column(Text)
     logo_url: Mapped[str | None] = mapped_column(Text)
 
     users = relationship("User", back_populates="shop")

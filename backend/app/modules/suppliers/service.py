@@ -9,6 +9,7 @@ from app.models.enums import PaymentMethod, PaymentType
 from app.models.sales import Payment
 from app.models.supplier import PurchaseInvoice, Supplier
 from app.models.user import User
+from app.modules.customers.schemas import PartyLedgerEntry
 from app.modules.suppliers.schemas import (
     SupplierCreate,
     SupplierPaymentCreate,
@@ -66,6 +67,75 @@ async def list_suppliers(session: AsyncSession, shop_id: UUID) -> list[SupplierR
         )
     ).all()
     return [await _to_response(session, shop_id, s) for s in rows]
+
+
+async def supplier_ledger(
+    session: AsyncSession, shop_id: UUID, supplier_id: UUID
+) -> list[PartyLedgerEntry]:
+    supplier = await session.scalar(
+        select(Supplier).where(Supplier.id == supplier_id, Supplier.shop_id == shop_id)
+    )
+    if supplier is None:
+        raise NotFoundError("Supplier not found")
+
+    purchases = (
+        await session.scalars(
+            select(PurchaseInvoice)
+            .where(
+                PurchaseInvoice.shop_id == shop_id,
+                PurchaseInvoice.supplier_id == supplier_id,
+            )
+            .order_by(PurchaseInvoice.created_at.asc())
+        )
+    ).all()
+    payments = (
+        await session.scalars(
+            select(Payment)
+            .where(
+                Payment.shop_id == shop_id,
+                Payment.supplier_id == supplier_id,
+                Payment.payment_type == PaymentType.supplier_payment,
+            )
+            .order_by(Payment.created_at.asc())
+        )
+    ).all()
+
+    events: list[tuple] = []
+    for p in purchases:
+        events.append((p.created_at, p.id, "purchase", "কেনা", Decimal(p.total_amount), None, None))
+    for pay in payments:
+        events.append(
+            (
+                pay.created_at,
+                pay.id,
+                "payment",
+                "পেমেন্ট",
+                -Decimal(pay.amount),
+                pay.method.value if pay.method else None,
+                pay.note,
+            )
+        )
+    events.sort(key=lambda x: (x[0], str(x[1])))
+
+    balance = Decimal("0")
+    entries: list[PartyLedgerEntry] = []
+    for created_at, eid, kind, label, amount, method, note in events:
+        balance += amount
+        entries.append(
+            PartyLedgerEntry(
+                id=eid,
+                kind=kind,
+                label=label,
+                bill_no=None,
+                method=method,
+                amount=amount,
+                balance_after=balance,
+                created_at=created_at,
+                note=note,
+            )
+        )
+    entries.reverse()
+    return entries
 
 
 async def pay_supplier(

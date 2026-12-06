@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Alert, PageHeader } from "@/components/ui";
@@ -10,32 +11,32 @@ const KIND_LABEL: Record<string, { bn: string; en: string; tipBn: string; tipEn:
   low_stock_alert: {
     bn: "স্টক কম",
     en: "Low stock",
-    tipBn: "শুধু জানায় — কেনা হয় না",
-    tipEn: "Notice only — does not buy",
+    tipBn: "হ্যাঁ → মালিককে SMS/মেইল অ্যালার্ট",
+    tipEn: "Yes → owner SMS/email alert",
   },
   expiring_alert: {
     bn: "মেয়াদ শেষ হতে যাচ্ছে",
     en: "Expiring soon",
-    tipBn: "শুধু জানায়",
-    tipEn: "Notice only",
+    tipBn: "হ্যাঁ → মালিককে SMS/মেইল",
+    tipEn: "Yes → owner SMS/email",
   },
   reorder_draft: {
     bn: "কেনার তালিকা",
     en: "Buy list",
-    tipBn: "তালিকা সেভ — কেনা ম্যানুয়াল",
-    tipEn: "Saves list — buy manually",
+    tipBn: "তালিকা সেভ + অ্যালার্ট — কেনা ম্যানুয়াল",
+    tipEn: "Saves list + alert — buy manually",
   },
   due_reminders: {
-    bn: "বাকি SMS",
-    en: "Due SMS",
-    tipBn: "কাস্টমারকে SMS যাবে",
-    tipEn: "Sends SMS to customers",
+    bn: "বাকি SMS/মেইল",
+    en: "Due SMS/email",
+    tipBn: "কাস্টমারকে SMS + মেইল যাবে",
+    tipEn: "Sends SMS + email to customers",
   },
   daily_summary_sms: {
-    bn: "দৈনিক সেল SMS",
-    en: "Daily sales SMS",
-    tipBn: "মালিককে SMS যাবে",
-    tipEn: "Sends SMS to owner",
+    bn: "দৈনিক সেল সারাংশ",
+    en: "Daily sales summary",
+    tipBn: "মালিককে SMS (ও মেইল যদি চালু)",
+    tipEn: "Owner SMS (and email if enabled)",
   },
 };
 
@@ -51,6 +52,7 @@ function statusLabel(status: string, bn: boolean): string {
     executed: ["সম্পন্ন", "Done"],
     rejected: ["বাতিল", "Rejected"],
     failed: ["ব্যর্থ", "Failed"],
+    approved: ["অনুমোদিত", "Approved"],
   };
   const pair = map[status] || [status, status];
   return bn ? pair[0] : pair[1];
@@ -65,6 +67,8 @@ export default function AutomationPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [ownerPhone, setOwnerPhone] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -74,6 +78,8 @@ export default function AutomationPage() {
         api.automationActions(filter === "pending" ? "pending" : undefined),
       ]);
       setSettings(s);
+      setOwnerPhone(s.owner_phone || "");
+      setOwnerEmail(s.owner_email || "");
       setActions(a);
     } catch (err) {
       setError(err instanceof Error ? err.message : bn ? "লোড হয়নি" : "Load failed");
@@ -110,6 +116,23 @@ export default function AutomationPage() {
     }
   }
 
+  async function saveOwnerContacts() {
+    setBusy(true);
+    setError("");
+    try {
+      const s = await api.updateAutomationSettings({
+        owner_phone: ownerPhone.trim() || null,
+        owner_email: ownerEmail.trim() || null,
+      });
+      setSettings(s);
+      setMsg(bn ? "মালিক কন্টাক্ট সেভ" : "Owner contacts saved");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : bn ? "সেভ হয়নি" : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runScan() {
     setBusy(true);
     setError("");
@@ -117,7 +140,12 @@ export default function AutomationPage() {
     try {
       const res = await api.automationScan();
       const n = res.created?.length ?? 0;
-      setMsg(bn ? `চেক শেষ · ${n}টি কাজ` : `Check done · ${n} task(s)`);
+      const auto = res.auto_executed?.length ?? 0;
+      setMsg(
+        bn
+          ? `চেক শেষ · ${n}টি কাজ${auto ? ` · ${auto} অটো` : ""}`
+          : `Check done · ${n} task(s)${auto ? ` · ${auto} auto` : ""}`,
+      );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : bn ? "চেক হয়নি" : "Scan failed");
@@ -130,9 +158,16 @@ export default function AutomationPage() {
     setBusy(true);
     setError("");
     try {
-      await api.approveAction(action.id);
+      const done = await api.approveAction(action.id);
       const { tip } = labelOf(action.kind, bn);
-      setMsg(tip ? (bn ? `হ্যাঁ · ${tip}` : `Yes · ${tip}`) : bn ? "সম্পন্ন" : "Done");
+      const notified = (done.result as { notified?: { sms?: unknown; email?: unknown } } | null)
+        ?.notified;
+      const bits = [
+        tip,
+        notified?.sms ? "SMS" : null,
+        notified?.email ? (bn ? "মেইল" : "email") : null,
+      ].filter(Boolean);
+      setMsg(bits.length ? bits.join(" · ") : bn ? "সম্পন্ন" : "Done");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : bn ? "হয়নি" : "Failed");
@@ -154,22 +189,29 @@ export default function AutomationPage() {
     }
   }
 
-  const flags: { key: keyof AutomationSettings; bn: string; en: string }[] = [
-    { key: "auto_due_reminders", bn: "বাকি SMS", en: "Due SMS" },
+  const autoFlags: { key: keyof AutomationSettings; bn: string; en: string }[] = [
+    { key: "auto_due_reminders", bn: "বাকি রিমাইন্ডার", en: "Due reminders" },
     { key: "auto_daily_sms", bn: "দৈনিক সেল SMS", en: "Daily sales SMS" },
-    { key: "auto_low_stock_alerts", bn: "স্টক কম নোটিস", en: "Low stock notice" },
-    { key: "auto_expiring_alerts", bn: "মেয়াদ নোটিস", en: "Expiry notice" },
+    { key: "auto_daily_email", bn: "দৈনিক সেল মেইল", en: "Daily sales email" },
+    { key: "auto_due_email", bn: "বাকিতে মেইলও", en: "Due email too" },
+    { key: "auto_low_stock_alerts", bn: "স্টক কম অ্যালার্ট", en: "Low stock alert" },
+    { key: "auto_expiring_alerts", bn: "মেয়াদ অ্যালার্ট", en: "Expiry alert" },
     { key: "auto_reorder_draft", bn: "কেনার তালিকা", en: "Buy list" },
+  ];
+
+  const channelFlags: { key: keyof AutomationSettings; bn: string; en: string }[] = [
+    { key: "alert_sms", bn: "অ্যালার্ট SMS", en: "Alert via SMS" },
+    { key: "alert_email", bn: "অ্যালার্ট মেইল", en: "Alert via email" },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title={bn ? "দোকান অ্যালার্ট" : "Shop alerts"}
+        title={bn ? "AI অটোমেশন" : "AI automation"}
         subtitle={
           bn
-            ? "চেক করুন → হ্যাঁ/না দিন। কেনা অটো হয় না।"
-            : "Check → Yes/No. Buying is never automatic."
+            ? "দোকান স্ক্যান → কাজ কিউ → হ্যাঁ/না। অ্যালার্ট মালিককে SMS/মেইলে যায়; কেনা অটো নয়।"
+            : "Scan shop → queue tasks → Yes/No. Alerts go to owner SMS/email; buying stays manual."
         }
         actions={
           <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void runScan()}>
@@ -182,11 +224,60 @@ export default function AutomationPage() {
       {msg ? <Alert tone="ok">{msg}</Alert> : null}
 
       <section className="panel space-y-4 p-4 md:p-5">
+        <div>
+          <h2 className="text-sm font-semibold">{bn ? "মালিক কন্টাক্ট" : "Owner contacts"}</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            {bn
+              ? "লো-স্টক / মেয়াদ / রিঅর্ডার / দৈনিক সারাংশ এখানে যায়।"
+              : "Low-stock, expiry, reorder, and daily summary go here."}
+          </p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            className="field"
+            value={ownerPhone}
+            onChange={(e) => setOwnerPhone(e.target.value)}
+            placeholder={bn ? "মালিক মোবাইল" : "Owner mobile"}
+          />
+          <input
+            className="field"
+            type="email"
+            value={ownerEmail}
+            onChange={(e) => setOwnerEmail(e.target.value)}
+            placeholder={bn ? "মালিক ইমেইল" : "Owner email"}
+          />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {channelFlags.map((f) => (
+            <label key={String(f.key)} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(settings?.[f.key])}
+                disabled={busy || !settings}
+                onChange={(e) => void patchFlag(f.key, e.target.checked)}
+              />
+              {bn ? f.bn : f.en}
+            </label>
+          ))}
+          <button
+            className="btn btn-primary btn-sm"
+            type="button"
+            disabled={busy}
+            onClick={() => void saveOwnerContacts()}
+          >
+            {bn ? "সেভ" : "Save"}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel space-y-4 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold">{bn ? "মোড" : "Mode"}</h2>
             <p className="mt-1 text-sm text-[var(--muted)]">
-              {bn ? "সাধারণত ম্যানুয়াল রাখুন।" : "Usually keep manual."}
+              {bn
+                ? "ম্যানুয়াল = প্রতিটি কাজে হ্যাঁ চাই। অটো = নিচের টিক চালু থাকলে নিজে চলে।"
+                : "Manual = approve each task. Auto = runs when a flag below is on."}
             </p>
           </div>
           <div className="seg">
@@ -212,7 +303,7 @@ export default function AutomationPage() {
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          {flags.map((f) => (
+          {autoFlags.map((f) => (
             <label
               key={String(f.key)}
               className="flex items-center gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2.5 text-sm"
@@ -260,6 +351,10 @@ export default function AutomationPage() {
           <ul className="space-y-3">
             {actions.map((a) => {
               const { title, tip } = labelOf(a.kind, bn);
+              const next =
+                a.kind === "reorder_draft" && a.status === "executed"
+                  ? ((a.result as { next_step?: string } | null)?.next_step ?? "/purchases")
+                  : null;
               return (
                 <li key={a.id} className="panel p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -274,6 +369,11 @@ export default function AutomationPage() {
                       ) : null}
                       {a.error_message ? (
                         <p className="mt-1 text-sm text-[var(--danger)]">{a.error_message}</p>
+                      ) : null}
+                      {next ? (
+                        <Link className="mt-2 inline-block text-sm font-medium underline" href={next}>
+                          {bn ? "কেনা পেজে যান →" : "Open Purchases →"}
+                        </Link>
                       ) : null}
                     </div>
                     {a.status === "pending" ? (

@@ -15,6 +15,18 @@ class ShopStatus(str, enum.Enum):
     suspended = "suspended"
 
 
+class BusinessType(str, enum.Enum):
+    grocery = "grocery"
+    pharmacy = "pharmacy"
+    wholesale = "wholesale"
+    clothing = "clothing"
+    footwear = "footwear"
+    electronics = "electronics"
+    hardware = "hardware"
+    fcommerce = "fcommerce"
+    agro = "agro"
+
+
 class UsageKind(str, enum.Enum):
     sms = "sms"
     llm = "llm"
