@@ -84,7 +84,7 @@ async def signup_shop(session: AsyncSession, data: SignupShopRequest) -> TokenRe
         feature_ai_chat=True,
         feature_rag=True,
         feature_sms=True,
-        feature_mobile=False,
+        feature_mobile=True,
         feature_storefront=btype == BusinessType.fcommerce,
         billing_email=email,
         phone=(data.phone or "").strip() or None,

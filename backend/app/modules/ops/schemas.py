@@ -55,12 +55,17 @@ class OcrInvoiceLine(BaseModel):
     cost_price: Decimal | None = None
     barcode: str | None = None
     expiry_date: date | None = None
+    matched_variant_id: UUID | None = None
+    matched_label: str | None = None
+    match_kind: str | None = None  # barcode | name | none
 
 
 class OcrInvoiceResponse(BaseModel):
     provider: str
     lines: list[OcrInvoiceLine]
     raw_notes: str | None = None
+    matched_count: int = 0
+    unmatched_count: int = 0
 
 
 class CatalogImportRow(BaseModel):

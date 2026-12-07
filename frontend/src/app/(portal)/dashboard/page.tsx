@@ -8,7 +8,13 @@ import { useI18n } from "@/lib/i18n";
 import { getShopProfile } from "@/lib/shopProfiles";
 import { SetupChecklist } from "@/components/SetupChecklist";
 import { Alert, PageHeader, StatCard } from "@/components/ui";
-import type { ExpiringItem, LowStockItem, SalesSummary, ShopFinanceSnapshot } from "@/lib/types";
+import type {
+  Customer,
+  ExpiringItem,
+  LowStockItem,
+  SalesSummary,
+  ShopFinanceSnapshot,
+} from "@/lib/types";
 
 function DashSection({
   title,
@@ -45,6 +51,7 @@ export default function DashboardPage() {
   const [low, setLow] = useState<LowStockItem[]>([]);
   const [expiring, setExpiring] = useState<ExpiringItem[]>([]);
   const [finance, setFinance] = useState<ShopFinanceSnapshot | null>(null);
+  const [dueCustomers, setDueCustomers] = useState<Customer[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [justCreated, setJustCreated] = useState(false);
@@ -64,13 +71,20 @@ export default function DashboardPage() {
       api.lowStock(),
       api.expiring(30),
       api.financeSnapshot().catch(() => null),
+      api.customers().catch(() => [] as Customer[]),
     ])
-      .then(([s, m, l, e, f]) => {
+      .then(([s, m, l, e, f, cust]) => {
         setSummary(s);
         setMonth(m);
         setLow(l);
         setExpiring(e);
         setFinance(f);
+        setDueCustomers(
+          (cust || [])
+            .filter((c) => Number(c.current_due) > 0)
+            .sort((a, b) => Number(b.current_due) - Number(a.current_due))
+            .slice(0, 8),
+        );
       })
       .catch((err) => setError(err.message || t("dash.loadFailed")))
       .finally(() => setLoading(false));
@@ -78,7 +92,10 @@ export default function DashboardPage() {
 
   const attentionCount = low.length + expiring.length;
   const cashInDrawer =
-    Number(summary?.cash || 0) + Number(summary?.bkash || 0) + Number(summary?.nagad || 0);
+    Number(summary?.cash || 0) +
+    Number(summary?.bkash || 0) +
+    Number(summary?.nagad || 0) +
+    Number(summary?.bank || 0);
 
   return (
     <div className="space-y-7">
@@ -211,6 +228,12 @@ export default function DashboardPage() {
                     tip: bn ? "মোবাইল ওয়ালেট" : "Mobile wallet",
                   },
                   {
+                    label: bn ? "ব্যাংক" : "Bank",
+                    value: summary?.bank,
+                    color: "#2563eb",
+                    tip: bn ? "ব্যাংক ট্রান্সফার" : "Bank transfer",
+                  },
+                  {
                     label: bn ? "বাকি / ক্রেডিট" : "Credit due",
                     value: summary?.credit,
                     color: "var(--warn)",
@@ -223,6 +246,7 @@ export default function DashboardPage() {
                   Number(summary?.cash || 0),
                   Number(summary?.bkash || 0),
                   Number(summary?.nagad || 0),
+                  Number(summary?.bank || 0),
                   Number(summary?.credit || 0),
                   1,
                 );
@@ -299,9 +323,46 @@ export default function DashboardPage() {
         </div>
       </DashSection>
 
-      {/* 3 — Stock money */}
       <DashSection
-        title={bn ? "৩. স্টকে কত টাকার মাল আছে" : "3. What’s sitting in stock"}
+        title={bn ? "৩. বাকি আদায়" : "3. Dues to collect"}
+        blurb={
+          bn
+            ? "সবচেয়ে বেশি বাকি যাদের — কালেক্ট বা SMS/WhatsApp।"
+            : "Highest outstanding customers — collect or SMS/WhatsApp."
+        }
+        action={
+          <Link href="/customers" className="text-xs font-semibold underline">
+            {bn ? "সব কাস্টমার" : "All customers"}
+          </Link>
+        }
+      >
+        {!dueCustomers.length ? (
+          <div className="panel px-4 py-6 text-sm text-[var(--muted)]">
+            {bn ? "আজ কোনো বাকি নেই" : "No outstanding dues"}
+          </div>
+        ) : (
+          <ul className="panel divide-y divide-[var(--line)] overflow-hidden">
+            {dueCustomers.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                <div>
+                  <p className="font-semibold">{c.name}</p>
+                  <p className="text-xs text-[var(--muted)]">{c.phone}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="tabular-nums font-bold text-[var(--danger)]">{money(c.current_due)}</span>
+                  <Link href="/customers" className="btn btn-ghost btn-sm">
+                    {bn ? "খুলুন" : "Open"}
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </DashSection>
+
+      {/* 4 — Stock money */}
+      <DashSection
+        title={bn ? "৪. স্টকে কত টাকার মাল আছে" : "4. What’s sitting in stock"}
         blurb={
           bn
             ? "কিনা দাম = আপনার টাকা আটকে আছে। বিক্রি দাম = সব বেচলে কত আসতে পারে।"

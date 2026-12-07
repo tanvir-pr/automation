@@ -1,5 +1,5 @@
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -334,6 +334,8 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
             )
         )
 
+    from app.modules.money.service import apply_delta
+
     for p in data.payments:
         session.add(
             Payment(
@@ -347,6 +349,17 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
                 user_id=user.id,
             )
         )
+        if p.method != PaymentMethod.credit:
+            await apply_delta(
+                session,
+                shop_id,
+                method=p.method,
+                delta=Decimal(p.amount),
+                ref_type="sale",
+                ref_id=sale.id,
+                note=f"Sale {sale.bill_no}",
+                user_id=user.id,
+            )
 
     from app.modules.commissions.service import apply_commission_for_sale
 
@@ -413,14 +426,40 @@ async def create_sale(session: AsyncSession, data: SaleCreate, user: User) -> Sa
     return _sale_response(loaded, invoice_delivery=delivery, loyalty=loyalty_info)
 
 
-async def list_sales(session: AsyncSession, shop_id: UUID, limit: int = 50) -> list[SaleResponse]:
+async def list_sales(
+    session: AsyncSession,
+    shop_id: UUID,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    method: str | None = None,
+    q: str | None = None,
+) -> list[SaleResponse]:
+    stmt = select(Sale).where(Sale.shop_id == shop_id).options(*_SALE_LOAD)
+    if from_date:
+        start = datetime.combine(from_date, time.min, tzinfo=timezone.utc)
+        stmt = stmt.where(Sale.created_at >= start)
+    if to_date:
+        end = datetime.combine(to_date, time.max, tzinfo=timezone.utc)
+        stmt = stmt.where(Sale.created_at <= end)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(Sale.bill_no.ilike(pattern))
+    if method:
+        try:
+            pm = PaymentMethod(method)
+        except ValueError as exc:
+            raise BusinessRuleError(f"Invalid payment method: {method}") from exc
+        stmt = (
+            stmt.join(Payment, Payment.sale_id == Sale.id)
+            .where(Payment.method == pm, Payment.shop_id == shop_id)
+            .distinct()
+        )
     rows = (
         await session.scalars(
-            select(Sale)
-            .where(Sale.shop_id == shop_id)
-            .options(*_SALE_LOAD)
-            .order_by(Sale.created_at.desc())
-            .limit(limit)
+            stmt.order_by(Sale.created_at.desc()).offset(offset).limit(limit)
         )
     ).all()
     return [_sale_response(s) for s in rows]
@@ -627,4 +666,40 @@ async def create_return(
 
     await session.commit()
     await session.refresh(ret)
-    return ReturnResponse.model_validate(ret)
+    return await _return_response(session, ret)
+
+
+async def _return_response(session: AsyncSession, ret: Return) -> ReturnResponse:
+    sale = await session.get(Sale, ret.sale_id)
+    variant = await session.scalar(
+        select(ProductVariant)
+        .where(ProductVariant.id == ret.variant_id)
+        .options(selectinload(ProductVariant.product))
+    )
+    product_name = None
+    variant_name = None
+    if variant is not None:
+        variant_name = variant.name
+        product_name = variant.product.name if variant.product else None
+    base = ReturnResponse.model_validate(ret)
+    return base.model_copy(
+        update={
+            "bill_no": sale.bill_no if sale else None,
+            "product_name": product_name,
+            "variant_name": variant_name,
+        }
+    )
+
+
+async def list_returns(
+    session: AsyncSession, shop_id: UUID, *, limit: int = 50
+) -> list[ReturnResponse]:
+    rows = (
+        await session.scalars(
+            select(Return)
+            .where(Return.shop_id == shop_id)
+            .order_by(Return.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    return [await _return_response(session, r) for r in rows]

@@ -233,17 +233,31 @@ async def create_expense(
     session: AsyncSession, shop_id: UUID, data: ExpenseCreate, user: User
 ) -> ExpenseResponse:
     category = await _validate_category(session, shop_id, data.category)
+    pay_method = (data.payment_method or "cash").strip() or "cash"
     row = ShopExpense(
         shop_id=shop_id,
         category=category,
         title=data.title.strip(),
         amount=data.amount,
         expense_date=data.expense_date,
-        payment_method=(data.payment_method or "cash").strip() or "cash",
+        payment_method=pay_method,
         note=(data.note or "").strip() or None,
         created_by=user.id,
     )
     session.add(row)
+    await session.flush()
+    from app.modules.money.service import apply_delta
+
+    await apply_delta(
+        session,
+        shop_id,
+        method=pay_method,
+        delta=-Decimal(data.amount),
+        ref_type="expense",
+        ref_id=row.id,
+        note=f"{category}: {row.title}",
+        user_id=user.id,
+    )
     await session.commit()
     await session.refresh(row)
     return await _response(session, row)

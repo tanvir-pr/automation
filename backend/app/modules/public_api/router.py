@@ -13,7 +13,7 @@ from app.db.session import get_db
 from app.models.customer import Customer
 from app.models.sales import Sale
 from app.models.shop import Shop
-from app.modules.customers.service import get_customer_due
+from app.modules.customers.service import customer_ledger, get_customer_due
 
 router = APIRouter(prefix="/api/v1/public", tags=["public"])
 
@@ -39,12 +39,24 @@ class PublicBillResponse(BaseModel):
     payments: list[dict]
 
 
+class PublicDueLedgerLine(BaseModel):
+    kind: str
+    label: str
+    bill_no: str | None = None
+    method: str | None = None
+    amount: Decimal
+    balance_after: Decimal
+    created_at: str
+    note: str | None = None
+
+
 class PublicDueResponse(BaseModel):
     shop_name: str
     shop_logo_url: str | None = None
     customer_name: str
     phone: str
     due: Decimal
+    ledger: list[PublicDueLedgerLine] = []
 
 
 @router.get("/bill/{token}", response_model=PublicBillResponse)
@@ -91,10 +103,24 @@ async def public_due(
         raise NotFoundError("Due link not found")
     shop = await session.scalar(select(Shop).where(Shop.id == customer.shop_id))
     due = await get_customer_due(session, customer.shop_id, customer.id)
+    ledger_rows = await customer_ledger(session, customer.shop_id, customer.id)
     return PublicDueResponse(
         shop_name=shop.name if shop else "Shop",
         shop_logo_url=shop.logo_url if shop else None,
         customer_name=customer.name,
         phone=customer.phone,
         due=due,
+        ledger=[
+            PublicDueLedgerLine(
+                kind=e.kind,
+                label=e.label,
+                bill_no=e.bill_no,
+                method=e.method,
+                amount=e.amount,
+                balance_after=e.balance_after,
+                created_at=e.created_at.isoformat(),
+                note=e.note,
+            )
+            for e in ledger_rows[:40]
+        ],
     )

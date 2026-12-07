@@ -8,13 +8,15 @@ import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import { BarcodeSvg } from "@/components/BarcodeSvg";
 import type { Product } from "@/lib/types";
 
-type LabelRow = { id: string; name: string; barcode: string; price: string };
+type LabelRow = { id: string; name: string; barcode: string; price: string; category: string };
 
 export default function LabelsPage() {
   const { lang } = useI18n();
   const bn = lang === "bn";
   const [rows, setRows] = useState<LabelRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [copies, setCopies] = useState<Record<string, number>>({});
+  const [category, setCategory] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,6 +31,7 @@ export default function LabelsPage() {
           name: `${p.name} · ${v.name}`,
           barcode: v.barcode || "",
           price: String(v.retail_price),
+          category: p.category || "",
         });
       });
     });
@@ -62,7 +65,14 @@ export default function LabelsPage() {
     }
   }
 
-  const printRows = rows.filter((r) => selected.has(r.id) && r.barcode);
+  const categories = Array.from(new Set(rows.map((r) => r.category).filter(Boolean))).sort();
+  const filtered = category ? rows.filter((r) => r.category === category) : rows;
+  const printRows = filtered
+    .filter((r) => selected.has(r.id) && r.barcode)
+    .flatMap((r) => {
+      const n = Math.max(1, copies[r.id] || 1);
+      return Array.from({ length: n }, (_, i) => ({ ...r, key: `${r.id}-${i}` }));
+    });
 
   return (
     <div className="space-y-5">
@@ -71,8 +81,8 @@ export default function LabelsPage() {
           title={bn ? "বারকোড লেবেল" : "Barcode labels"}
           subtitle={
             bn
-              ? "বারকোড + দাম একসাথে প্রিন্ট — স্ক্যানার পরে POS-এ দাম খুঁজে নেবে।"
-              : "Print barcode bars + price — scanner looks up price in POS."
+              ? "ক্যাটাগরি ফিল্টার + কপি সংখ্যা — স্ক্যানার পরে POS-এ দাম খুঁজে নেবে।"
+              : "Category filter + copies per SKU — scanner looks up price in POS."
           }
           actions={
             <button
@@ -87,6 +97,30 @@ export default function LabelsPage() {
         />
         {error ? <Alert>{error}</Alert> : null}
         {msg ? <Alert tone="ok">{msg}</Alert> : null}
+
+        {categories.length ? (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="filter-chip"
+              data-active={!category}
+              onClick={() => setCategory("")}
+            >
+              {bn ? "সব" : "All"}
+            </button>
+            {categories.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="filter-chip"
+                data-active={category === c}
+                onClick={() => setCategory(c)}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {!rows.length ? (
           <div className="panel p-6">
@@ -107,11 +141,12 @@ export default function LabelsPage() {
                   <th>{bn ? "পণ্য" : "Product"}</th>
                   <th>Barcode</th>
                   <th>{bn ? "দাম" : "Price"}</th>
+                  <th>{bn ? "কপি" : "Copies"}</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {filtered.map((r) => (
                   <tr key={r.id}>
                     <td>
                       <input
@@ -124,6 +159,22 @@ export default function LabelsPage() {
                     <td>{r.name}</td>
                     <td className="font-mono text-xs">{r.barcode || "—"}</td>
                     <td>{money(r.price)}</td>
+                    <td>
+                      <input
+                        className="field w-16 py-1"
+                        type="number"
+                        min={1}
+                        max={99}
+                        value={copies[r.id] || 1}
+                        disabled={!selected.has(r.id)}
+                        onChange={(e) =>
+                          setCopies((prev) => ({
+                            ...prev,
+                            [r.id]: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                      />
+                    </td>
                     <td>
                       {!r.barcode ? (
                         <button
@@ -147,7 +198,7 @@ export default function LabelsPage() {
       <section className="print-receipt labels-sheet" aria-label="Labels">
         <div className="label-grid">
           {printRows.map((r) => (
-            <div key={r.id} className="label-card">
+            <div key={r.key} className="label-card">
               <p className="label-name">{r.name}</p>
               <div className="label-bars">
                 <BarcodeSvg value={r.barcode} height={44} moduleWidth={1.25} />

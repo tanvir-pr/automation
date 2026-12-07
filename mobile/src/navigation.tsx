@@ -1,10 +1,10 @@
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
+import { BlurView } from "expo-blur";
 import { useAuth } from "./auth";
-import { colors } from "./theme";
+import { colors, fonts, glassStyle, shadow, type } from "./theme";
 import { LoginScreen } from "./screens/LoginScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { PosScreen } from "./screens/PosScreen";
@@ -25,17 +25,35 @@ import { AutomationScreen } from "./screens/AutomationScreen";
 import { ChatScreen } from "./screens/ChatScreen";
 import { BillingScreen } from "./screens/BillingScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { QuotationsScreen } from "./screens/QuotationsScreen";
+import { CouponsScreen } from "./screens/CouponsScreen";
+import { LabelsScreen } from "./screens/LabelsScreen";
+import { CostsScreen } from "./screens/CostsScreen";
+import { MoneyScreen } from "./screens/MoneyScreen";
 
 const RootStack = createNativeStackNavigator();
 const AppStack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
 
-const TAB_ICONS: Record<string, [string, string]> = {
-  Home: ["home-outline", "home"],
-  POS: ["cart-outline", "cart"],
-  Products: ["cube-outline", "cube"],
-  More: ["grid-outline", "grid"],
+const TAB_ICONS: Record<string, string> = {
+  Home: "⌂",
+  POS: "🛒",
+  Products: "▣",
+  More: "···",
 };
+
+function TabBarGlass() {
+  return (
+    <View style={[styles.tabGlassWrap, shadow.float]}>
+      <BlurView
+        intensity={64}
+        tint="systemChromeMaterialLight"
+        experimentalBlurMethod="dimezisBlurView"
+        style={[StyleSheet.absoluteFill, glassStyle, { borderRadius: 32 }]}
+      />
+    </View>
+  );
+}
 
 function MainTabs() {
   const { mobileAllowed } = useAuth();
@@ -46,29 +64,21 @@ function MainTabs() {
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontWeight: "700", fontSize: 11 },
-        tabBarIcon: ({ color, size, focused }) => {
-          const pair = TAB_ICONS[route.name] || ["ellipse-outline", "ellipse"];
-          return (
-            <Ionicons
-              name={(focused ? pair[1] : pair[0]) as keyof typeof Ionicons.glyphMap}
-              size={size}
-              color={color}
-            />
-          );
+        tabBarLabelStyle: {
+          fontFamily: fonts.ui,
+          fontWeight: "600",
+          fontSize: 10,
+          letterSpacing: 0.2,
         },
-        tabBarStyle: {
-          backgroundColor: colors.panel,
-          borderTopColor: colors.border,
-          height: Platform.OS === "web" ? 64 : undefined,
-          paddingTop: 6,
-          paddingBottom: Platform.OS === "web" ? 8 : undefined,
-          elevation: 8,
-          shadowColor: colors.ink,
-          shadowOpacity: 0.06,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: -2 },
-        },
+        tabBarIcon: ({ color, focused }) => (
+          <Text style={{ color, fontSize: focused ? 18 : 16, fontWeight: "700", opacity: focused ? 1 : 0.7 }}>
+            {TAB_ICONS[route.name] || "•"}
+          </Text>
+        ),
+        tabBarStyle: styles.tabBar,
+        tabBarBackground: () => <TabBarGlass />,
+        tabBarItemStyle: { paddingTop: 4 },
+        safeAreaInsets: { bottom: 0 },
         sceneStyle: {
           flex: 1,
           backgroundColor: colors.canvas,
@@ -81,15 +91,15 @@ function MainTabs() {
       <Tabs.Screen
         name="Home"
         component={DashboardScreen}
-        options={{ title: "Home", tabBarLabel: "Home" }}
+        options={{ title: "Home", tabBarLabel: "হোম" }}
       />
-      <Tabs.Screen name="POS" component={PosScreen} options={{ tabBarLabel: "Sell" }} />
-      <Tabs.Screen name="Products" component={ProductsScreen} options={{ tabBarLabel: "Stock" }} />
+      <Tabs.Screen name="POS" component={PosScreen} options={{ tabBarLabel: "সেল" }} />
+      <Tabs.Screen name="Products" component={ProductsScreen} options={{ tabBarLabel: "স্টক" }} />
       <Tabs.Screen
         name="More"
         component={MoreScreen}
         options={{
-          tabBarLabel: "More",
+          tabBarLabel: "আরও",
           tabBarBadge: mobileAllowed === false ? "!" : undefined,
         }}
       />
@@ -103,19 +113,24 @@ function AuthenticatedApp() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.canvas },
         headerTintColor: colors.ink,
-        headerTitleStyle: { fontWeight: "800" },
+        headerTitleStyle: { fontWeight: "700", fontFamily: fonts.ui },
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.canvas },
       }}
     >
       <AppStack.Screen name="Tabs" component={MainTabs} options={{ headerShown: false }} />
       <AppStack.Screen name="Sales" component={SalesScreen} options={{ title: "Sales" }} />
+      <AppStack.Screen name="Quotations" component={QuotationsScreen} options={{ title: "Quotations" }} />
       <AppStack.Screen name="Returns" component={ReturnsScreen} options={{ title: "Returns" }} />
+      <AppStack.Screen name="Labels" component={LabelsScreen} options={{ title: "Barcode labels" }} />
+      <AppStack.Screen name="Costs" component={CostsScreen} options={{ title: "Costs / loss" }} />
+      <AppStack.Screen name="Coupons" component={CouponsScreen} options={{ title: "Coupons" }} />
       <AppStack.Screen name="Shifts" component={ShiftsScreen} options={{ title: "Shifts" }} />
       <AppStack.Screen name="Purchases" component={PurchasesScreen} options={{ title: "Purchases" }} />
       <AppStack.Screen name="Suppliers" component={SuppliersScreen} options={{ title: "Suppliers" }} />
       <AppStack.Screen name="Stock" component={StockScreen} options={{ title: "Stock count" }} />
       <AppStack.Screen name="Customers" component={CustomersScreen} options={{ title: "Customers" }} />
+      <AppStack.Screen name="Money" component={MoneyScreen} options={{ title: "Money" }} />
       <AppStack.Screen
         name="Commissions"
         component={CommissionsScreen}
@@ -150,7 +165,7 @@ export function RootNavigation() {
         }}
       >
         <ActivityIndicator color={colors.accent} />
-        <Text style={{ marginTop: 8, color: colors.muted }}>Loading…</Text>
+        <Text style={[type.footnote, { marginTop: 8 }]}>Loading…</Text>
       </View>
     );
   }
@@ -167,3 +182,23 @@ export function RootNavigation() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  tabBar: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: Platform.OS === "web" ? 14 : 12,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "transparent",
+    borderTopWidth: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+  },
+  tabGlassWrap: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 32,
+    overflow: "hidden",
+  },
+});

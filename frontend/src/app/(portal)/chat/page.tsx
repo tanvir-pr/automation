@@ -24,7 +24,16 @@ export default function ChatPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const suggestions = useMemo(
-    () => [t("chat.s1"), t("chat.s2"), t("chat.s3"), t("chat.s4"), t("chat.s5")],
+    () => [
+      t("chat.s1"),
+      t("chat.s2"),
+      t("chat.s3"),
+      t("chat.s4"),
+      t("chat.s5"),
+      t("chat.s6"),
+      t("chat.s7"),
+      t("chat.s8"),
+    ],
     [t],
   );
 
@@ -42,11 +51,16 @@ export default function ChatPage() {
     setInput("");
     try {
       const res = await api.chat(text, prior);
+      const reply =
+        (res.reply || "").trim() ||
+        (lang === "bn"
+          ? "উত্তর পাওয়া যায়নি — আবার চেষ্টা করুন।"
+          : "No reply received — try again.");
       setHistory((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: res.reply,
+          content: reply,
           tools: res.tools_used,
           ask: text,
         },

@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { enqueueOfflineSale } from "@/lib/offline";
 import { getShopProfile } from "@/lib/shopProfiles";
+import Link from "next/link";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import type { Customer, Product, Sale, Shift, Variant } from "@/lib/types";
 
@@ -19,7 +20,7 @@ type CartLine = {
   editingPrice: boolean;
 };
 
-type PayMethod = "cash" | "bkash" | "nagad" | "credit";
+type PayMethod = "cash" | "bkash" | "nagad" | "bank" | "credit";
 
 type HeldBill = {
   id: string;
@@ -68,6 +69,7 @@ export default function PosPage() {
   const [payCash, setPayCash] = useState("");
   const [payBkash, setPayBkash] = useState("");
   const [payNagad, setPayNagad] = useState("");
+  const [payBank, setPayBank] = useState("");
   const [payCredit, setPayCredit] = useState("");
   const [txnId, setTxnId] = useState("");
   const [txnBkash, setTxnBkash] = useState("");
@@ -122,7 +124,11 @@ export default function PosPage() {
   }
 
   const splitSum =
-    Number(payCash || 0) + Number(payBkash || 0) + Number(payNagad || 0) + Number(payCredit || 0);
+    Number(payCash || 0) +
+    Number(payBkash || 0) +
+    Number(payNagad || 0) +
+    Number(payBank || 0) +
+    Number(payCredit || 0);
   const splitRemaining = Math.round((total - splitSum) * 100) / 100;
 
   async function search(term = q, cat = category) {
@@ -307,6 +313,7 @@ export default function PosPage() {
     const cash = Number(payCash || 0);
     const bkash = Number(payBkash || 0);
     const nagad = Number(payNagad || 0);
+    const bank = Number(payBank || 0);
     const credit = Number(payCredit || 0);
     if (cash > 0) parts.push({ method: "cash", amount: cash.toFixed(2) });
     if (bkash > 0)
@@ -321,20 +328,23 @@ export default function PosPage() {
         amount: nagad.toFixed(2),
         txn_id: txnNagad || `NG-${Date.now()}`,
       });
+    if (bank > 0) parts.push({ method: "bank", amount: bank.toFixed(2) });
     if (credit > 0) parts.push({ method: "credit", amount: credit.toFixed(2) });
     return parts;
   }
 
-  function fillRemainder(field: "cash" | "bkash" | "nagad" | "credit") {
+  function fillRemainder(field: "cash" | "bkash" | "nagad" | "bank" | "credit") {
     const others =
       (field === "cash" ? 0 : Number(payCash || 0)) +
       (field === "bkash" ? 0 : Number(payBkash || 0)) +
       (field === "nagad" ? 0 : Number(payNagad || 0)) +
+      (field === "bank" ? 0 : Number(payBank || 0)) +
       (field === "credit" ? 0 : Number(payCredit || 0));
     const rem = Math.max(0, Math.round((total - others) * 100) / 100);
     if (field === "cash") setPayCash(String(rem));
     if (field === "bkash") setPayBkash(String(rem));
     if (field === "nagad") setPayNagad(String(rem));
+    if (field === "bank") setPayBank(String(rem));
     if (field === "credit") setPayCredit(String(rem));
   }
 
@@ -621,6 +631,11 @@ export default function PosPage() {
         <PageHeader
           title={bn ? profile.sellLabelBn : profile.sellLabelEn}
           subtitle={`${bn ? profile.posSubtitleBn : profile.posSubtitleEn}${!online ? (bn ? " · অফলাইন" : " · Offline") : ""}`}
+          actions={
+            <Link className="btn btn-ghost btn-sm" href="/chat">
+              {bn ? "AI জিজ্ঞাসা" : "Ask AI"}
+            </Link>
+          }
         />
 
         <div className="flex flex-wrap gap-2 text-xs">
@@ -823,11 +838,37 @@ export default function PosPage() {
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <div className="qty-stepper">
-                          <button type="button" onClick={() => changeQty(line.variant.id, -1)} aria-label="Decrease">
+                          <button
+                            type="button"
+                            onClick={() => changeQty(line.variant.id, -0.5)}
+                            aria-label="Decrease"
+                          >
                             −
                           </button>
-                          <span>{line.qty}</span>
-                          <button type="button" onClick={() => changeQty(line.variant.id, 1)} aria-label="Increase">
+                          <input
+                            className="w-16 border-0 bg-transparent text-center text-sm font-semibold tabular-nums outline-none"
+                            type="number"
+                            min={0.001}
+                            step="0.001"
+                            value={line.qty}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              if (!Number.isFinite(v) || v < 0) return;
+                              setCart((prev) =>
+                                prev
+                                  .map((l) =>
+                                    l.variant.id === line.variant.id ? { ...l, qty: v } : l,
+                                  )
+                                  .filter((l) => l.qty > 0),
+                              );
+                            }}
+                            aria-label="Qty"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => changeQty(line.variant.id, 0.5)}
+                            aria-label="Increase"
+                          >
                             +
                           </button>
                         </div>
@@ -1053,7 +1094,7 @@ export default function PosPage() {
                 {!splitPay ? (
                   <>
                     <div className="seg w-full">
-                      {(["cash", "bkash", "nagad", "credit"] as const).map((m) => (
+                      {(["cash", "bkash", "nagad", "bank", "credit"] as const).map((m) => (
                         <button
                           key={m}
                           type="button"
@@ -1089,6 +1130,7 @@ export default function PosPage() {
                         ["cash", payCash, setPayCash],
                         ["bkash", payBkash, setPayBkash],
                         ["nagad", payNagad, setPayNagad],
+                        ["bank", payBank, setPayBank],
                         ["credit", payCredit, setPayCredit],
                       ] as const
                     ).map(([key, val, setVal]) => (

@@ -7,7 +7,8 @@ export type BusinessType =
   | "electronics"
   | "hardware"
   | "fcommerce"
-  | "agro";
+  | "agro"
+  | "stationery";
 
 export type ShopProfile = {
   id: BusinessType;
@@ -304,6 +305,45 @@ export const SHOP_PROFILES: Record<BusinessType, ShopProfile> = {
       { id: "customers", href: "/customers", en: "Register farmers", bn: "কৃষক রেজিস্টার" },
       { id: "stock", href: "/stock", en: "Bag / expiry check", bn: "ব্যাগ / এক্সপায়ারি" },
       { id: "pos", href: "/pos", en: "First farmer credit sale", bn: "প্রথম কৃষক বাকি সেল" },
+    ],
+  },
+  stationery: {
+    id: "stationery",
+    en: "Stationery / general",
+    bn: "স্টেশনারি / জেনারেল",
+    blurbEn: "Pens, notebooks, paper by pack and dozen, exam kits, school credit customers.",
+    blurbBn: "কলম-খাতা-কাগজ প্যাক/ডজন, পরীক্ষার কিট, স্কুল/অফিস বাকি কাস্টমার।",
+    examplesEn: "Pen · Notebook · Paper ream · Art · Gift",
+    examplesBn: "কলম · খাতা · রিম · আর্ট · গিফট",
+    productLabelEn: "Items",
+    productLabelBn: "পণ্য",
+    sellLabelEn: "Counter sale",
+    sellLabelBn: "কাউন্টার সেল",
+    customerHintEn: "Schools and offices often buy on quote + credit.",
+    customerHintBn: "স্কুল/অফিস প্রায় কোটেশন + বাকিতে কেনে।",
+    posSubtitleEn: "Pcs / pack / dozen — barcode or name",
+    posSubtitleBn: "পিস / প্যাক / ডজন — বারকোড বা নাম",
+    defaultDealer: true,
+    emphasizeCredit: true,
+    showExpiry: false,
+    accent: "#1d4ed8",
+    categories: [
+      "Pens",
+      "Notebooks",
+      "Paper",
+      "Art",
+      "Exam",
+      "Office",
+      "Gift",
+      "General",
+    ],
+    hideNav: [],
+    highlightNav: ["/pos", "/quotations", "/customers", "/labels"],
+    onboard: [
+      { id: "products", href: "/products", en: "Add pens & notebooks", bn: "কলম ও খাতা যোগ" },
+      { id: "labels", href: "/labels", en: "Print barcode labels", bn: "বারকোড লেবেল প্রিন্ট" },
+      { id: "quotations", href: "/quotations", en: "Make a school quote", bn: "স্কুল কোটেশন বানান" },
+      { id: "pos", href: "/pos", en: "First counter sale", bn: "প্রথম কাউন্টার সেল" },
     ],
   },
 };

@@ -6,13 +6,46 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
-import { colors, radius, shadow, space } from "./theme";
+import { BlurView } from "expo-blur";
+import { colors, glassStyle, radius, shadow, space, type } from "./theme";
+
+export function Atmosphere() {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View style={[styles.blob, styles.blobA]} />
+      <View style={[styles.blob, styles.blobB]} />
+      <View style={[styles.blob, styles.blobC]} />
+    </View>
+  );
+}
+
+export function Glass({
+  children,
+  style,
+  intensity = 44,
+}: {
+  children?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  intensity?: number;
+}) {
+  return (
+    <BlurView
+      intensity={intensity}
+      tint="systemUltraThinMaterialLight"
+      experimentalBlurMethod="dimezisBlurView"
+      style={[glassStyle, { borderRadius: radius.lg }, style]}
+    >
+      {children}
+    </BlurView>
+  );
+}
 
 export function Screen({
-  title,
+  title: _title,
   subtitle,
   children,
   scroll = true,
@@ -28,8 +61,7 @@ export function Screen({
     <>
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
+          {subtitle ? <Text style={type.subhead}>{subtitle}</Text> : null}
         </View>
         {right}
       </View>
@@ -38,20 +70,28 @@ export function Screen({
   );
   if (scroll) {
     return (
-      <ScrollView
-        style={styles.root}
-        contentContainerStyle={styles.pad}
-        keyboardShouldPersistTaps="handled"
-      >
-        {body}
-      </ScrollView>
+      <View style={styles.root}>
+        <Atmosphere />
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.pad}
+          keyboardShouldPersistTaps="handled"
+        >
+          {body}
+        </ScrollView>
+      </View>
     );
   }
-  return <View style={[styles.root, styles.pad]}>{body}</View>;
+  return (
+    <View style={[styles.root, styles.pad]}>
+      <Atmosphere />
+      {body}
+    </View>
+  );
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  return <Glass style={[styles.card, style]}>{children}</Glass>;
 }
 
 export function Row({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
@@ -80,26 +120,18 @@ export function Btn({
         ? colors.danger
         : tone === "soft"
           ? colors.accentSoft
-          : colors.panel;
+          : "transparent";
   const fg =
     tone === "ghost" ? colors.ink : tone === "soft" ? colors.accent : colors.accentText;
-  return (
+  const inner = (
     <Pressable
       style={({ pressed }) => [
         styles.btn,
         compact ? styles.btnCompact : null,
-        { backgroundColor: bg, borderColor: colors.border },
-        tone === "ghost" ? { borderWidth: 1 } : null,
-        tone === "primary"
-          ? {
-              shadowColor: colors.accent,
-              shadowOpacity: 0.22,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 4 },
-              elevation: 3,
-            }
-          : null,
-        pressed ? { opacity: 0.88, transform: [{ scale: 0.99 }] } : null,
+        { backgroundColor: bg, borderColor: colors.glassBorder },
+        tone === "ghost" ? { borderWidth: 1, backgroundColor: "rgba(255,255,255,0.35)" } : null,
+        tone === "primary" ? shadow.btn : null,
+        pressed ? { opacity: 0.88, transform: [{ scale: 0.985 }] } : null,
         disabled || busy ? { opacity: 0.5 } : null,
       ]}
       onPress={onPress}
@@ -109,10 +141,18 @@ export function Btn({
       {busy ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <Text style={[styles.btnText, { color: fg }]}>{label}</Text>
+        <Text style={[type.callout, { color: fg }]}>{label}</Text>
       )}
     </Pressable>
   );
+  if (tone === "ghost") {
+    return (
+      <Glass intensity={36} style={{ borderRadius: radius.md }}>
+        {inner}
+      </Glass>
+    );
+  }
+  return inner;
 }
 
 export function Field(props: TextInputProps) {
@@ -134,7 +174,7 @@ export function Msg({ text, tone = "err" }: { text: string; tone?: "err" | "ok" 
         { backgroundColor: tone === "ok" ? colors.okSoft : colors.dangerSoft },
       ]}
     >
-      <Text style={{ color: tone === "ok" ? colors.ok : colors.danger, fontWeight: "700" }}>
+      <Text style={{ color: tone === "ok" ? colors.ok : colors.danger, fontWeight: "600" }}>
         {text}
       </Text>
     </View>
@@ -143,11 +183,12 @@ export function Msg({ text, tone = "err" }: { text: string; tone?: "err" | "ok" 
 
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.stat}>
-      <View style={styles.statAccent} />
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue}>{value}</Text>
-    </View>
+    <Glass style={styles.stat}>
+      <Text style={type.caption}>{label}</Text>
+      <Text style={[type.moneySm, { marginTop: 6 }]} numberOfLines={1}>
+        {value}
+      </Text>
+    </Glass>
   );
 }
 
@@ -155,21 +196,26 @@ export function LinkRow({
   title,
   subtitle,
   onPress,
+  grouped,
 }: {
   title: string;
   subtitle?: string;
   onPress: () => void;
+  grouped?: boolean;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.linkRow, pressed ? { opacity: 0.9 } : null]}
+      style={({ pressed }) => [
+        grouped ? styles.linkRowGrouped : styles.linkRow,
+        pressed ? { opacity: 0.72 } : null,
+      ]}
       onPress={onPress}
     >
       <View style={{ flex: 1 }}>
-        <Text style={styles.linkTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.linkSub}>{subtitle}</Text> : null}
+        <Text style={type.headline}>{title}</Text>
+        {subtitle ? <Text style={[type.footnote, { marginTop: 2 }]}>{subtitle}</Text> : null}
       </View>
-      <Text style={{ color: colors.muted, fontSize: 18, fontWeight: "600" }}>›</Text>
+      <Text style={{ color: colors.muted, fontSize: 20, fontWeight: "400" }}>›</Text>
     </Pressable>
   );
 }
@@ -196,110 +242,77 @@ export function Chip({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
-  pad: { padding: space.lg, paddingTop: 56, paddingBottom: 40 },
-  headerRow: { flexDirection: "row", alignItems: "flex-start", marginBottom: space.md },
-  title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: colors.ink,
-    letterSpacing: -0.5,
+  pad: { padding: space.lg, paddingBottom: 40 },
+  headerRow: { flexDirection: "row", alignItems: "flex-start", marginBottom: space.sm },
+  blob: {
+    position: "absolute",
+    borderRadius: 999,
   },
-  sub: { color: colors.muted, marginTop: 4, fontSize: 13, lineHeight: 18 },
+  blobA: { top: -120, left: -80, width: 320, height: 320, backgroundColor: colors.blobA },
+  blobB: { top: 280, right: -100, width: 260, height: 260, backgroundColor: colors.blobB },
+  blobC: { bottom: 140, left: 20, width: 220, height: 220, backgroundColor: colors.blobC },
   card: {
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
     padding: space.md,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: space.sm,
-    ...shadow.soft,
   },
   row: { flexDirection: "row", gap: space.sm, marginBottom: space.sm, flexWrap: "wrap" },
   btn: {
-    borderRadius: radius.sm,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 46,
+    minHeight: 50,
   },
-  btnCompact: { minHeight: 36, paddingVertical: 8, paddingHorizontal: 12 },
-  btnText: { fontWeight: "700", fontSize: 14 },
+  btnCompact: { minHeight: 40, paddingVertical: 9, paddingHorizontal: 14, borderRadius: radius.sm },
   input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderWidth: 0,
+    borderRadius: radius.md,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: "#fff",
+    paddingVertical: 13,
+    backgroundColor: colors.panelSolid,
     color: colors.ink,
     marginBottom: space.sm,
-    flexGrow: 1,
-    fontSize: 15,
+    fontSize: 17,
   },
   msg: {
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: space.md,
     marginBottom: space.sm,
   },
   stat: {
     flexBasis: "47%",
     flexGrow: 1,
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
     padding: space.md,
-    paddingLeft: space.md + 4,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: space.sm,
-    overflow: "hidden",
-    ...shadow.soft,
-  },
-  statAccent: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    backgroundColor: colors.accent,
-  },
-  statLabel: {
-    color: colors.muted,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-  },
-  statValue: {
-    color: colors.ink,
-    fontSize: 20,
-    fontWeight: "800",
-    marginTop: 6,
-    letterSpacing: -0.4,
   },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
     padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: space.sm,
+    ...glassStyle,
+    borderRadius: radius.md,
     ...shadow.soft,
   },
-  linkTitle: { color: colors.ink, fontWeight: "700", fontSize: 15 },
-  linkSub: { color: colors.muted, fontSize: 12, marginTop: 3 },
+  linkRowGrouped: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "transparent",
+  },
   chip: {
-    backgroundColor: colors.chip,
+    backgroundColor: colors.panelSolid,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 0,
     marginRight: 8,
+    marginBottom: 6,
+    flexShrink: 0,
   },
   chipOn: { backgroundColor: colors.chipOn, borderColor: colors.chipOn },
-  chipText: { color: colors.ink, fontWeight: "700", fontSize: 13 },
+  chipText: { color: colors.ink, fontWeight: "600", fontSize: 13 },
   chipTextOn: { color: colors.chipOnText },
 });

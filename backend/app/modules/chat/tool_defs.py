@@ -1,4 +1,4 @@
-"""OpenAI-style tool schemas for assistant tools (7 ops + search_policy)."""
+"""OpenAI-style tool schemas for assistant tools (read-only ops + search_policy)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,17 @@ from typing import Any
 from app.models.enums import UserRole
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "today_briefing",
+            "description": (
+                "আজকের দোকান ব্রিফিং: বিক্রি, লো স্টক, মেয়াদ, বাকি কাস্টমার, "
+                "খরচ ও কেনার সাজেশন একসাথে। উদাহরণ: আজকের কাজ কী?, what should I do today?"
+            ),
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -177,11 +188,97 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "expense_summary",
+            "description": "দোকানের খরচ সারাংশ (আজ/সপ্তাহ/মাস) ক্যাটাগরি অনুযায়ী। শুধু admin/manager।",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "period": {
+                        "type": "string",
+                        "enum": ["today", "week", "month"],
+                        "description": "সময়সীমা",
+                    },
+                },
+                "required": ["period"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "supplier_due",
+            "description": "সাপ্লায়ারদের বকেয়া / পাওনা তালিকা। শুধু admin/manager।",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "ঐচ্ছিক সাপ্লায়ার নাম; খালি হলে সব বকেয়া",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "staff_performance",
+            "description": "স্টাফ অনুযায়ী বিক্রি র‌্যাঙ্কিং (আজ/সপ্তাহ/মাস)। শুধু admin/manager।",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "period": {
+                        "type": "string",
+                        "enum": ["today", "week", "month"],
+                    },
+                },
+                "required": ["period"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "draft_customer_message",
+            "description": (
+                "কাস্টমারকে পাঠানোর জন্য বাংলা SMS/WhatsApp খসড়া বানায় "
+                "(বাকি রিমাইন্ডার বা অফার)। শুধু টেক্সট — নিজে পাঠায় না।"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["due_reminder", "offer", "thank_you"],
+                    },
+                    "customer_query": {
+                        "type": "string",
+                        "description": "কাস্টমার নাম/ফোন (due_reminder-এর জন্য)",
+                    },
+                    "offer_text": {
+                        "type": "string",
+                        "description": "অফারের মূল বার্তা (offer kind-এ)",
+                    },
+                },
+                "required": ["kind"],
+            },
+        },
+    },
 ]
 
-# Tools staff may use if chat is later opened to them
+# Tools staff may use
 STAFF_ALLOWED_TOOLS = frozenset(
-    {"check_stock", "low_stock_list", "expiring_items", "search_policy"}
+    {
+        "today_briefing",
+        "check_stock",
+        "low_stock_list",
+        "expiring_items",
+        "search_policy",
+        "draft_customer_message",
+    }
 )
 
 

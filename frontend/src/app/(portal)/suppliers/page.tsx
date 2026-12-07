@@ -15,7 +15,7 @@ export default function SuppliersPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("1000");
-  const [payMethod, setPayMethod] = useState<"cash" | "bkash" | "nagad">("cash");
+  const [payMethod, setPayMethod] = useState<"cash" | "bkash" | "nagad" | "bank">("cash");
   const [txnId, setTxnId] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -51,7 +51,7 @@ export default function SuppliersPage() {
 
   async function pay() {
     if (!selected) return;
-    if (payMethod !== "cash" && !txnId.trim()) {
+    if (payMethod !== "cash" && payMethod !== "bank" && !txnId.trim()) {
       setError(bn ? "Txn ID দিন" : "Enter txn ID");
       return;
     }
@@ -59,7 +59,7 @@ export default function SuppliersPage() {
       await api.paySupplier(selected.id, {
         amount,
         method: payMethod,
-        txn_id: payMethod === "cash" ? null : txnId.trim(),
+        txn_id: payMethod === "cash" || payMethod === "bank" ? null : txnId.trim(),
       });
       setMsg(bn ? "পেমেন্ট সেভ" : "Payment saved");
       setTxnId("");
@@ -173,8 +173,9 @@ export default function SuppliersPage() {
                   <option value="cash">Cash</option>
                   <option value="bkash">bKash</option>
                   <option value="nagad">Nagad</option>
+                  <option value="bank">Bank</option>
                 </select>
-                {payMethod !== "cash" ? (
+                {payMethod !== "cash" && payMethod !== "bank" ? (
                   <input
                     className="field min-w-[120px] flex-1"
                     value={txnId}

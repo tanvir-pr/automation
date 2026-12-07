@@ -163,6 +163,19 @@ async def pay_supplier(
         note=data.note,
     )
     session.add(payment)
+    await session.flush()
+    from app.modules.money.service import apply_delta
+
+    await apply_delta(
+        session,
+        shop_id,
+        method=method,
+        delta=-Decimal(data.amount),
+        ref_type="supplier_payment",
+        ref_id=payment.id,
+        note=data.note or f"Supplier pay {supplier.name}",
+        user_id=user.id,
+    )
     await session.commit()
     await session.refresh(payment)
     return SupplierPaymentResponse(

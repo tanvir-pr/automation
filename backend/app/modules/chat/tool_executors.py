@@ -397,7 +397,246 @@ async def search_policy(session: AsyncSession, user: User, args: dict[str, Any])
     return _dump(result)
 
 
+async def today_briefing(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
+    """Aggregate today's shop signals into one actionable briefing."""
+    _assert_tool_allowed(user, "today_briefing")
+    _ = args
+    shop_id = user.shop_id
+    today = date.today()
+
+    sales = await reports_service.sales_summary(session, shop_id, today, today)
+    low = await reports_service.low_stock_report(session, shop_id)
+    expiring = await reports_service.expiring_report(session, shop_id, within_days=14)
+
+    due_customers = 0
+    due_total = Decimal("0")
+    if user.role in (UserRole.admin, UserRole.manager):
+        customers = (
+            await session.scalars(select(Customer).where(Customer.shop_id == shop_id).limit(200))
+        ).all()
+        for c in customers:
+            due = await get_customer_due(session, shop_id, c.id)
+            if due > 0:
+                due_customers += 1
+                due_total += due
+
+    expenses = None
+    if user.role in (UserRole.admin, UserRole.manager):
+        from app.modules.expenses import service as expenses_service
+
+        expenses = await expenses_service.expense_summary(session, shop_id, today, today)
+
+    actions: list[str] = []
+    if low:
+        actions.append(f"Restock {len(low)} low-stock item(s)")
+    if expiring:
+        actions.append(f"Review {len(expiring)} batch(es) expiring within 14 days")
+    if due_customers:
+        actions.append(f"Collect dues from {due_customers} customer(s) (৳{due_total})")
+    if not actions:
+        actions.append("No urgent stock/due alerts — check sales vs yesterday if needed")
+
+    payload: dict[str, Any] = {
+        "date": str(today),
+        "sales": {
+            "total_sales": sales.total_sales,
+            "bill_count": sales.bill_count,
+            "estimated_profit": sales.estimated_profit
+            if user.role in (UserRole.admin, UserRole.manager)
+            else None,
+            "cash": sales.cash,
+            "bkash": sales.bkash,
+            "nagad": sales.nagad,
+            "credit": sales.credit,
+        },
+        "low_stock_count": len(low),
+        "low_stock_sample": [
+            {
+                "product": r.product_name,
+                "variant": r.variant_name,
+                "stock": r.current_stock,
+            }
+            for r in low[:8]
+        ],
+        "expiring_count": len(expiring),
+        "expiring_sample": [
+            {
+                "product": r.product_name,
+                "variant": r.variant_name,
+                "expiry_date": r.expiry_date,
+                "qty": r.remaining_qty,
+            }
+            for r in expiring[:8]
+        ],
+        "suggested_actions": actions,
+        "links": {
+            "automation": "/automation",
+            "purchases": "/purchases",
+            "customers": "/customers",
+            "ops": "/ops",
+        },
+    }
+    if due_customers:
+        payload["dues"] = {"customers": due_customers, "total": due_total}
+    if expenses is not None:
+        payload["expenses_today"] = {
+            "total": expenses.total_amount,
+            "operating": expenses.operating_amount,
+            "loss": expenses.loss_amount,
+        }
+    return _dump(payload)
+
+
+async def expense_summary_tool(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
+    _assert_tool_allowed(user, "expense_summary")
+    from app.modules.expenses import service as expenses_service
+
+    period = str(args.get("period") or "month")
+    start, end = _period_bounds(period)
+    summary = await expenses_service.expense_summary(session, user.shop_id, start, end)
+    return _dump(
+        {
+            "period": period,
+            "from_date": summary.from_date,
+            "to_date": summary.to_date,
+            "total_amount": summary.total_amount,
+            "operating_amount": summary.operating_amount,
+            "loss_amount": summary.loss_amount,
+            "by_category": [
+                {"category": c.category, "total": c.total, "count": c.count}
+                for c in summary.by_category
+            ],
+        }
+    )
+
+
+async def supplier_due(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
+    _assert_tool_allowed(user, "supplier_due")
+    from app.modules.suppliers import service as suppliers_service
+
+    query = str(args.get("query") or "").strip().lower()
+    rows = await suppliers_service.list_suppliers(session, user.shop_id)
+    items = []
+    for s in rows:
+        due = s.current_due
+        if due <= 0 and not query:
+            continue
+        if query and query not in (s.name or "").lower():
+            continue
+        items.append(
+            {
+                "supplier_id": s.id,
+                "name": s.name,
+                "phone": s.phone,
+                "current_due": due,
+            }
+        )
+    items.sort(key=lambda r: Decimal(str(r["current_due"])), reverse=True)
+    return _dump({"suppliers": items, "count": len(items)})
+
+
+async def staff_performance(session: AsyncSession, user: User, args: dict[str, Any]) -> str:
+    _assert_tool_allowed(user, "staff_performance")
+    period = str(args.get("period") or "today")
+    start, end = _period_bounds(period)
+    summary = await reports_service.sales_summary(session, user.shop_id, start, end)
+    staff = []
+    for row in summary.by_staff or []:
+        if isinstance(row, dict):
+            staff.append(
+                {
+                    "user_id": row.get("user_id"),
+                    "name": row.get("name"),
+                    "bill_count": row.get("bill_count"),
+                    "total": row.get("total"),
+                    "points_discount": row.get("points_discount"),
+                    "bill_discount": row.get("bill_discount"),
+                }
+            )
+        else:
+            staff.append(
+                {
+                    "user_id": getattr(row, "user_id", None),
+                    "name": getattr(row, "name", None),
+                    "bill_count": getattr(row, "bill_count", None),
+                    "total": getattr(row, "total", None),
+                    "points_discount": getattr(row, "points_discount", None),
+                    "bill_discount": getattr(row, "bill_discount", None),
+                }
+            )
+    staff.sort(key=lambda r: Decimal(str(r["total"] or 0)), reverse=True)
+    return _dump(
+        {
+            "period": period,
+            "from_date": start,
+            "to_date": end,
+            "total_sales": summary.total_sales,
+            "staff": staff,
+            "count": len(staff),
+        }
+    )
+
+
+async def draft_customer_message(
+    session: AsyncSession, user: User, args: dict[str, Any]
+) -> str:
+    _assert_tool_allowed(user, "draft_customer_message")
+    kind = str(args.get("kind") or "due_reminder")
+    offer_text = str(args.get("offer_text") or "").strip()
+    query = str(args.get("customer_query") or "").strip()
+
+    customer_name = "কাস্টমার"
+    phone = None
+    due = None
+    if query:
+        pattern = f"%{query}%"
+        customer = await session.scalar(
+            select(Customer)
+            .where(
+                Customer.shop_id == user.shop_id,
+                or_(Customer.name.ilike(pattern), Customer.phone.ilike(pattern)),
+            )
+            .limit(1)
+        )
+        if customer:
+            customer_name = customer.name
+            phone = customer.phone
+            due = await get_customer_due(session, user.shop_id, customer.id)
+
+    if kind == "due_reminder":
+        amount = due if due is not None else Decimal("0")
+        body = (
+            f"প্রিয় {customer_name}, আপনার বাকি টাকা ৳{amount}। "
+            f"অনুগ্রহ করে দোকানে পরিশোধ করুন। ধন্যবাদ। — Dokan"
+        )
+        subject = f"বাকি রিমাইন্ডার · ৳{amount}"
+    elif kind == "offer":
+        tip = offer_text or "আজকের বিশেষ অফার চলছে — দোকানে চলে আসুন!"
+        body = f"প্রিয় {customer_name}, {tip} — Dokan"
+        subject = "Dokan অফার"
+    else:
+        body = (
+            f"প্রিয় {customer_name}, আমাদের দোকান থেকে কেনাকাটার জন্য ধন্যবাদ। "
+            f"আবার স্বাগতম। — Dokan"
+        )
+        subject = "ধন্যবাদ"
+
+    return _dump(
+        {
+            "kind": kind,
+            "customer_name": customer_name,
+            "phone": phone,
+            "due": due,
+            "subject": subject,
+            "body": body,
+            "channels": ["sms", "whatsapp", "email"],
+            "note": "Draft only — use Customers/Ops/POS to send.",
+        }
+    )
+
+
 EXECUTORS = {
+    "today_briefing": today_briefing,
     "check_stock": check_stock,
     "low_stock_list": low_stock_list,
     "expiring_items": expiring_items,
@@ -406,6 +645,10 @@ EXECUTORS = {
     "seasonal_top_products": seasonal_top_products,
     "customer_due": customer_due,
     "search_policy": search_policy,
+    "expense_summary": expense_summary_tool,
+    "supplier_due": supplier_due,
+    "staff_performance": staff_performance,
+    "draft_customer_message": draft_customer_message,
 }
 
 

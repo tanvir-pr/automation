@@ -137,6 +137,7 @@ async def sales_summary(
         cash=await pay_sum(PaymentMethod.cash),
         bkash=await pay_sum(PaymentMethod.bkash),
         nagad=await pay_sum(PaymentMethod.nagad),
+        bank=await pay_sum(PaymentMethod.bank),
         credit=await pay_sum(PaymentMethod.credit),
         estimated_profit=profit,
         by_staff=by_staff,

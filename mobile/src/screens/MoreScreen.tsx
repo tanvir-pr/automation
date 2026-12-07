@@ -2,48 +2,62 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../auth";
-import { Btn, LinkRow } from "../ui";
-import { colors, space } from "../theme";
+import { Atmosphere, Btn, Glass, LinkRow } from "../ui";
+import { colors, space, tabReserve, type } from "../theme";
+import { getShopProfile } from "../shopProfiles";
 
-const GROUPS: { title: string; items: { name: string; title: string; sub: string }[] }[] = [
+const GROUPS: {
+  title: string;
+  items: { name: string; title: string; sub: string; href: string }[];
+}[] = [
   {
-    title: "Sell",
+    title: "সেল",
     items: [
-      { name: "Sales", title: "Sales", sub: "Bills & reprint" },
-      { name: "Returns", title: "Returns", sub: "Return against bill" },
-      { name: "Shifts", title: "Shifts", sub: "Open / close drawer" },
+      { name: "Sales", title: "Sales", sub: "Bills & reprint", href: "/sales" },
+      { name: "Quotations", title: "Quotations", sub: "Offer then convert", href: "/quotations" },
+      { name: "Returns", title: "Returns", sub: "Return against bill", href: "/returns" },
+      { name: "Shifts", title: "Shifts", sub: "Open / close drawer", href: "/shifts" },
     ],
   },
   {
-    title: "Stock",
+    title: "স্টক",
     items: [
-      { name: "Purchases", title: "Purchases", sub: "Buy from suppliers" },
-      { name: "Suppliers", title: "Suppliers", sub: "Add & pay" },
-      { name: "Stock", title: "Stock count", sub: "Physical count" },
+      { name: "Purchases", title: "Purchases", sub: "Buy from suppliers", href: "/purchases" },
+      { name: "Suppliers", title: "Suppliers", sub: "Add & pay", href: "/suppliers" },
+      { name: "Stock", title: "Stock count", sub: "Physical count", href: "/stock" },
+      { name: "Labels", title: "Barcode labels", sub: "Generate & print", href: "/labels" },
+      { name: "Costs", title: "Costs / loss", sub: "Rent, bills, expiry", href: "/costs" },
     ],
   },
   {
-    title: "People",
+    title: "মানুষ",
     items: [
-      { name: "Customers", title: "Customers", sub: "Due & collect" },
-      { name: "Commissions", title: "Commission", sub: "Rules & entries" },
+      { name: "Customers", title: "Customers", sub: "Due & collect", href: "/customers" },
+      { name: "Coupons", title: "Coupons", sub: "Discount codes", href: "/coupons" },
+      { name: "Commissions", title: "Commission", sub: "Rules & entries", href: "/commissions" },
     ],
   },
   {
-    title: "Tools",
+    title: "টাকা",
     items: [
-      { name: "Insights", title: "Insights", sub: "Reorder & seasonal" },
-      { name: "Logistics", title: "Vans", sub: "Deliveries" },
-      { name: "Ops", title: "SMS / Ops", sub: "Daily SMS & offers" },
-      { name: "Automation", title: "Shop alerts", sub: "Scan & approve" },
-      { name: "Chat", title: "AI helper", sub: "Ask the shop AI" },
+      { name: "Money", title: "Money / wallets", sub: "Cash · bKash · Nagad · Bank", href: "/money" },
     ],
   },
   {
-    title: "Account",
+    title: "টুলস",
     items: [
-      { name: "Billing", title: "Billing", sub: "Plan & pay" },
-      { name: "Settings", title: "Settings", sub: "Invite staff" },
+      { name: "Insights", title: "Insights", sub: "Reorder & seasonal", href: "/insights" },
+      { name: "Logistics", title: "Vans", sub: "Deliveries", href: "/logistics" },
+      { name: "Ops", title: "SMS / Ops", sub: "Daily SMS & offers", href: "/ops" },
+      { name: "Automation", title: "Shop alerts", sub: "Scan & approve", href: "/automation" },
+      { name: "Chat", title: "AI helper", sub: "Ask the shop AI", href: "/chat" },
+    ],
+  },
+  {
+    title: "অ্যাকাউন্ট",
+    items: [
+      { name: "Billing", title: "Billing", sub: "Plan & pay", href: "/billing" },
+      { name: "Settings", title: "Settings", sub: "Invite staff", href: "/settings" },
     ],
   },
 ];
@@ -52,95 +66,88 @@ export function MoreScreen() {
   const nav = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { user, shopName, mobileAllowed, logout } = useAuth();
+  const profile = getShopProfile(user?.shop?.business_type);
+  const groups = GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((item) => !profile.hideNav.includes(item.href)),
+  })).filter((g) => g.items.length);
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.canvas }}
-      contentContainerStyle={{
-        padding: space.lg,
-        paddingTop: Math.max(insets.top, 16) + 8,
-        paddingBottom: 40,
-      }}
-    >
-      <Text style={styles.kicker}>Menu</Text>
-      <Text style={styles.title}>More</Text>
-      <View style={styles.profile}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>
-            {(shopName || user?.shop?.name || "S").slice(0, 1).toUpperCase()}
-          </Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.profileName}>{shopName || user?.shop?.name || "Shop"}</Text>
-          <Text style={styles.profileMeta}>
-            {user?.name} · {user?.role}
-            {mobileAllowed === false ? " · mobile off" : ""}
-          </Text>
-        </View>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <Atmosphere />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          padding: space.lg,
+          paddingTop: Math.max(insets.top, 16) + 4,
+          paddingBottom: tabReserve + 16,
+        }}
+      >
+        <Text style={type.kicker}>মেনু</Text>
+        <Text style={[type.largeTitle, { marginBottom: 14 }]}>আরও</Text>
+        <Glass style={styles.profile} intensity={50}>
+          <View style={[styles.avatar, { backgroundColor: profile.accent }]}>
+            <Text style={styles.avatarText}>
+              {(shopName || user?.shop?.name || "S").slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={type.headline}>{shopName || user?.shop?.name || "Shop"}</Text>
+            <Text style={[type.footnote, { marginTop: 3 }]}>
+              {user?.name} · {user?.role} · {profile.bn}
+              {mobileAllowed === false ? " · mobile off" : ""}
+            </Text>
+          </View>
+        </Glass>
 
-      {GROUPS.map((g) => (
-        <View key={g.title} style={{ marginBottom: 14 }}>
-          <Text style={styles.group}>{g.title}</Text>
-          {g.items.map((item) => (
-            <LinkRow
-              key={item.name}
-              title={item.title}
-              subtitle={item.sub}
-              onPress={() => nav.navigate(item.name)}
-            />
-          ))}
-        </View>
-      ))}
+        {groups.map((g) => (
+          <View key={g.title} style={{ marginBottom: 18 }}>
+            <Text style={styles.group}>{g.title}</Text>
+            <Glass style={{ paddingVertical: 2 }}>
+              {g.items.map((item, idx) => (
+                <View key={item.name}>
+                  {idx ? <View style={styles.hairline} /> : null}
+                  <LinkRow
+                    grouped
+                    title={item.title}
+                    subtitle={item.sub}
+                    onPress={() => nav.navigate(item.name)}
+                  />
+                </View>
+              ))}
+            </Glass>
+          </View>
+        ))}
 
-      <Btn label="Log out" tone="danger" onPress={() => void logout()} />
-    </ScrollView>
+        <Btn label="Log out" tone="danger" onPress={() => void logout()} />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  kicker: {
-    color: colors.accent,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: colors.ink,
-    letterSpacing: -0.5,
-    marginBottom: 12,
-  },
   profile: {
-    backgroundColor: colors.panel,
-    borderRadius: 14,
     padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
     marginBottom: 18,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarText: { color: "#fff", fontWeight: "800", fontSize: 18 },
-  profileName: { fontWeight: "800", color: colors.ink, fontSize: 16 },
-  profileMeta: { color: colors.muted, marginTop: 4, fontSize: 13 },
+  avatarText: { color: "#fff", fontWeight: "700", fontSize: 18 },
   group: {
-    color: colors.muted,
-    fontSize: 11,
-    fontWeight: "800",
-    marginBottom: 6,
+    ...type.caption,
+    marginBottom: 8,
+    marginLeft: 4,
     textTransform: "uppercase",
     letterSpacing: 0.6,
   },
+  hairline: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 14 },
 });

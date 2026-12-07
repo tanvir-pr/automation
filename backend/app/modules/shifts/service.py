@@ -103,6 +103,7 @@ async def shift_summary(
     cash = await _payment_sum(session, shop_id, shift_id, PaymentMethod.cash)
     bkash = await _payment_sum(session, shop_id, shift_id, PaymentMethod.bkash)
     nagad = await _payment_sum(session, shop_id, shift_id, PaymentMethod.nagad)
+    bank = await _payment_sum(session, shop_id, shift_id, PaymentMethod.bank)
     credit = await _payment_sum(session, shop_id, shift_id, PaymentMethod.credit)
     bill_count = int(
         await session.scalar(
@@ -140,6 +141,7 @@ async def shift_summary(
         cash_sales=cash,
         bkash_sales=bkash,
         nagad_sales=nagad,
+        bank_sales=bank,
         credit_sales=credit,
         points_discount=points_discount,
         bill_discount=bill_discount,

@@ -148,6 +148,9 @@ class ReturnResponse(BaseModel):
     is_damaged: bool
     refund_amount: Decimal
     created_at: datetime
+    bill_no: str | None = None
+    product_name: str | None = None
+    variant_name: str | None = None
 
 
 class ReceiptResponse(BaseModel):

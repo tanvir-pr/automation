@@ -144,35 +144,74 @@ export default function OpsPage() {
       </section>
 
       <section className="panel space-y-3 p-5">
-        <h2 className="text-lg font-bold">{bn ? "ইনভয়েস OCR (টেক্সট)" : "Invoice OCR (text)"}</h2>
+        <h2 className="text-lg font-bold">{bn ? "AI ইনভয়েস OCR" : "AI invoice OCR"}</h2>
         <p className="text-sm text-[var(--muted)]">
           {bn
-            ? "সাপ্লায়ার ইনভয়েসের টেক্সট পেস্ট করলে লাইন ধরে। পূর্ণ কেনা Purchases পেজে।"
-            : "Paste supplier invoice text to extract lines. Full purchase flow is on Purchases."}
+            ? "টেক্সট বা ছবি থেকে লাইন + ক্যাটালগ ম্যাচ। পূর্ণ কেনা Purchases পেজে।"
+            : "Text or photo → lines + catalog match. Full buy flow is on Purchases."}
         </p>
         <textarea
           className="field min-h-24"
           placeholder={"Item A 10 pcs @ 40\nItem B 5 pcs @ 100"}
           id="ops-ocr-text"
         />
-        <button
-          className="btn btn-ghost"
-          type="button"
-          onClick={() => {
-            const el = document.getElementById("ops-ocr-text") as HTMLTextAreaElement | null;
-            const text = el?.value?.trim() || "";
-            if (!text) {
-              setError(bn ? "টেক্সট দিন" : "Paste some text");
-              return;
-            }
-            void api
-              .ocrInvoice({ text })
-              .then((r) => setMsg(JSON.stringify(r).slice(0, 400)))
-              .catch((e) => setError(e.message));
-          }}
-        >
-          {bn ? "OCR চালান" : "Run OCR"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => {
+              const el = document.getElementById("ops-ocr-text") as HTMLTextAreaElement | null;
+              const text = el?.value?.trim() || "";
+              if (!text) {
+                setError(bn ? "টেক্সট দিন" : "Paste some text");
+                return;
+              }
+              void api
+                .ocrInvoice({ text })
+                .then((r) =>
+                  setMsg(
+                    bn
+                      ? `OCR ${r.lines.length} লাইন · ম্যাচ ${r.matched_count ?? 0}`
+                      : `OCR ${r.lines.length} lines · matched ${r.matched_count ?? 0}`,
+                  ),
+                )
+                .catch((e) => setError(e.message));
+            }}
+          >
+            {bn ? "টেক্সট OCR" : "OCR text"}
+          </button>
+          <label className="btn btn-ghost cursor-pointer">
+            {bn ? "ছবি OCR" : "Photo OCR"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const raw = String(reader.result || "");
+                  const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
+                  void api
+                    .ocrInvoice({ image_base64: b64 })
+                    .then((r) =>
+                      setMsg(
+                        bn
+                          ? `ছবি OCR ${r.lines.length} লাইন · ম্যাচ ${r.matched_count ?? 0}`
+                          : `Photo OCR ${r.lines.length} lines · matched ${r.matched_count ?? 0}`,
+                      ),
+                    )
+                    .catch((err) => setError(err.message));
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+          </label>
+          <a className="btn btn-primary" href="/purchases">
+            {bn ? "Purchases-এ যান" : "Open Purchases"}
+          </a>
+        </div>
       </section>
 
       <section className="panel space-y-3 p-5">

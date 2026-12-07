@@ -240,20 +240,27 @@ export default function InsightsPage() {
       </section>
 
       <section className="panel space-y-3 p-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold">{bn ? "রিঅর্ডার সাজেশন" : "Reorder suggestions"}</h2>
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            onClick={() =>
-              void api
-                .reorder(14)
-                .then((d) => setReorder(d.suggestions || []))
-                .catch((e) => setError(e.message))
-            }
-          >
-            {bn ? "লোড" : "Load"}
-          </button>
+          <div className="flex gap-2">
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              onClick={() =>
+                void api
+                  .reorder(14)
+                  .then((d) => setReorder(d.suggestions || []))
+                  .catch((e) => setError(e.message))
+              }
+            >
+              {bn ? "লোড" : "Load"}
+            </button>
+            {reorder.length ? (
+              <a className="btn btn-ghost btn-sm" href="/purchases">
+                {bn ? "কেনায় যান →" : "Open Purchases →"}
+              </a>
+            ) : null}
+          </div>
         </div>
         <ul className="space-y-2 text-sm">
           {reorder.map((r, i) => (
@@ -264,6 +271,13 @@ export default function InsightsPage() {
           ))}
           {!reorder.length ? <li className="opacity-60">{bn ? "লোড চাপুন" : "Press load"}</li> : null}
         </ul>
+        {reorder.length ? (
+          <p className="text-xs text-[var(--muted)]">
+            {bn
+              ? "Purchases পেজে OCR/ম্যানুয়াল দিয়ে এই তালিকা কেনায় নিন — কেনা অটো হয় না।"
+              : "Take this list to Purchases (OCR/manual) — buying is never automatic."}
+          </p>
+        ) : null}
       </section>
 
       <section className="panel space-y-3 p-5">

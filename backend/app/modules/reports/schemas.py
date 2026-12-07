@@ -15,6 +15,7 @@ class SalesSummaryResponse(BaseModel):
     cash: Decimal
     bkash: Decimal
     nagad: Decimal
+    bank: Decimal = Decimal("0")
     credit: Decimal
     estimated_profit: Decimal
     by_staff: list[dict]

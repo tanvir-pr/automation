@@ -51,7 +51,8 @@ function AcceptInviteForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          minLength={6}
+          minLength={8}
+          title="Min 8 chars, letter + number"
         />
       </label>
       {error ? <Alert>{error}</Alert> : null}

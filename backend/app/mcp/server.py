@@ -19,15 +19,17 @@ from app.modules.stock.helpers import get_variant_stock
 mcp = MCPServer(
     name="dokan-assistant",
     title="Dokan Assistant MCP",
-    description="Read-only store tools for remote owners (stock, sales, low stock).",
+    description="Read-only store tools for remote owners (stock, sales, dues, briefing).",
     instructions=(
         "You help the shop owner inspect Dokan Assistant data. "
-        "Use check_stock, sales_summary, and low_stock_list. "
+        "Prefer today_briefing for a daily overview. "
+        "Also use check_stock, sales_summary, low_stock_list, expiring_items, "
+        "customer_due, reorder_suggestion. "
         "Read dokan://catalog for the product catalog. "
         "Use the daily_sales_report prompt for an end-of-day style briefing. "
         "Never invent numbers — always call tools."
     ),
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
@@ -68,6 +70,54 @@ async def low_stock_list(category: str | None = None) -> str:
         args["category"] = category
     async with mcp_session() as (session, user):
         return await tool_executors.low_stock_list(session, user, args)
+
+
+@mcp.tool(
+    name="today_briefing",
+    description="One-shot daily briefing: sales, low stock, expiry, dues, suggested actions.",
+)
+async def today_briefing() -> str:
+    async with mcp_session() as (session, user):
+        return await tool_executors.today_briefing(session, user, {})
+
+
+@mcp.tool(
+    name="expiring_items",
+    description="Batches expired or expiring within N days (default 30).",
+)
+async def expiring_items(within_days: int = 30) -> str:
+    async with mcp_session() as (session, user):
+        return await tool_executors.expiring_items(
+            session, user, {"within_days": within_days}
+        )
+
+
+@mcp.tool(
+    name="customer_due",
+    description="Customer outstanding dues by name/phone, or all dues if query empty.",
+)
+async def customer_due(query: str | None = None) -> str:
+    async with mcp_session() as (session, user):
+        return await tool_executors.customer_due(
+            session, user, {"query": query or ""}
+        )
+
+
+@mcp.tool(
+    name="reorder_suggestion",
+    description="Suggest what to buy from sales velocity vs current stock.",
+)
+async def reorder_suggestion(
+    lookback_days: int = 28, cover_days: int = 14, category: str | None = None
+) -> str:
+    args: dict[str, Any] = {
+        "lookback_days": lookback_days,
+        "cover_days": cover_days,
+    }
+    if category:
+        args["category"] = category
+    async with mcp_session() as (session, user):
+        return await tool_executors.reorder_suggestion(session, user, args)
 
 
 @mcp.resource(
@@ -165,8 +215,8 @@ Date: {today}
 Hint — today's top mover (if any): {top_line}
 
 Required steps (call tools; do not invent numbers):
-1) Call sales_summary with period="today" — total sales, bill count, cash/bkash/nagad/credit, estimated profit.
-2) Call low_stock_list — list items that need reorder attention.
+1) Prefer calling today_briefing once — covers sales, low stock, expiry, dues.
+2) Or call sales_summary (period=today) + low_stock_list + expiring_items separately.
 3) Optionally read resource dokan://catalog if useful for context.
 
 Then write a short SMS-style summary covering:

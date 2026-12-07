@@ -54,8 +54,13 @@ async def get_customer_due(
         select(func.coalesce(func.sum(Payment.amount), 0)).where(
             Payment.shop_id == shop_id,
             Payment.customer_id == customer_id,
-            Payment.payment_type == PaymentType.sale,
-            Payment.method == PaymentMethod.credit,
+            or_(
+                and_(
+                    Payment.payment_type == PaymentType.sale,
+                    Payment.method == PaymentMethod.credit,
+                ),
+                Payment.payment_type == PaymentType.opening_balance,
+            ),
         )
     )
     collected = await session.scalar(
@@ -99,6 +104,24 @@ async def create_customer(
         due_token=secrets.token_urlsafe(18),
     )
     session.add(customer)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("Phone or email already registered") from exc
+
+    opening = Decimal(data.opening_due or 0)
+    if opening > 0:
+        session.add(
+            Payment(
+                shop_id=shop_id,
+                payment_type=PaymentType.opening_balance,
+                customer_id=customer.id,
+                method=PaymentMethod.credit,
+                amount=opening,
+                note="খাতা ওপেনিং / paper due import",
+            )
+        )
     try:
         await session.commit()
     except IntegrityError as exc:
@@ -337,6 +360,7 @@ async def customer_ledger(
                         Payment.payment_type == PaymentType.sale,
                         Payment.method == PaymentMethod.credit,
                     ),
+                    Payment.payment_type == PaymentType.opening_balance,
                     Payment.payment_type == PaymentType.customer_collection,
                 ),
             )
@@ -353,10 +377,10 @@ async def customer_ledger(
     balance = Decimal("0")
     entries: list[PartyLedgerEntry] = []
     for p in payments:
-        if p.payment_type == PaymentType.sale:
+        if p.payment_type in (PaymentType.sale, PaymentType.opening_balance):
             delta = Decimal(p.amount)
             kind = "credit"
-            label = "বাকি সেল"
+            label = "খাতা ওপেনিং" if p.payment_type == PaymentType.opening_balance else "বাকি সেল"
         else:
             delta = -Decimal(p.amount)
             kind = "collection"
@@ -379,6 +403,65 @@ async def customer_ledger(
     return entries
 
 
+async def _open_credit_buckets(
+    session: AsyncSession, shop_id: UUID, customer_id: UUID
+) -> list[tuple[UUID | None, str | None, Decimal]]:
+    """Oldest-first unpaid credit: (sale_id, bill_no, unpaid). Opening balance first."""
+    credits = (
+        await session.scalars(
+            select(Payment)
+            .where(
+                Payment.shop_id == shop_id,
+                Payment.customer_id == customer_id,
+                or_(
+                    and_(
+                        Payment.payment_type == PaymentType.sale,
+                        Payment.method == PaymentMethod.credit,
+                    ),
+                    Payment.payment_type == PaymentType.opening_balance,
+                ),
+            )
+            .order_by(Payment.created_at.asc(), Payment.id.asc())
+        )
+    ).all()
+    sale_ids = [p.sale_id for p in credits if p.sale_id]
+    bill_by_sale: dict[UUID, str] = {}
+    if sale_ids:
+        sales = (await session.scalars(select(Sale).where(Sale.id.in_(sale_ids)))).all()
+        bill_by_sale = {s.id: s.bill_no for s in sales}
+
+    collected_by_sale: dict[UUID | None, Decimal] = {}
+    collected_rows = (
+        await session.scalars(
+            select(Payment).where(
+                Payment.shop_id == shop_id,
+                Payment.customer_id == customer_id,
+                Payment.payment_type == PaymentType.customer_collection,
+            )
+        )
+    ).all()
+    for c in collected_rows:
+        key = c.sale_id
+        collected_by_sale[key] = collected_by_sale.get(key, Decimal("0")) + Decimal(c.amount)
+
+    # Unallocated collections (legacy) eat opening/oldest after sale-linked amounts
+    unallocated = collected_by_sale.get(None, Decimal("0"))
+
+    buckets: list[tuple[UUID | None, str | None, Decimal]] = []
+    for p in credits:
+        key = p.sale_id
+        linked = collected_by_sale.get(key, Decimal("0")) if key else Decimal("0")
+        unpaid = Decimal(p.amount) - linked
+        if key is None and unallocated > 0:
+            take = min(unpaid, unallocated)
+            unpaid -= take
+            unallocated -= take
+        if unpaid > 0:
+            bill = bill_by_sale.get(key) if key else "OPENING"
+            buckets.append((key, bill, unpaid))
+    return buckets
+
+
 async def collect_due(
     session: AsyncSession, shop_id: UUID, customer_id: UUID, data: CollectionCreate, user: User
 ) -> CustomerResponse:
@@ -397,18 +480,62 @@ async def collect_due(
     if method == PaymentMethod.credit:
         raise BusinessRuleError("Collection cannot use credit method")
 
-    session.add(
-        Payment(
+    remaining = Decimal(data.amount)
+    buckets = await _open_credit_buckets(session, shop_id, customer_id)
+    applied: list[str] = []
+    first_payment_id: UUID | None = None
+    for sale_id, bill, unpaid in buckets:
+        if remaining <= 0:
+            break
+        take = min(remaining, unpaid)
+        note_parts = [data.note] if data.note else []
+        note_parts.append(f"FIFO→{bill or 'due'}")
+        pay = Payment(
             shop_id=shop_id,
             payment_type=PaymentType.customer_collection,
             customer_id=customer_id,
+            sale_id=sale_id,
             method=method,
-            amount=data.amount,
-            txn_id=data.txn_id,
+            amount=take,
+            txn_id=data.txn_id if first_payment_id is None else None,
             user_id=user.id,
-            note=data.note,
+            note=" · ".join(note_parts),
         )
+        session.add(pay)
+        await session.flush()
+        if first_payment_id is None:
+            first_payment_id = pay.id
+        applied.append(f"{bill}:{take}")
+        remaining -= take
+
+    if remaining > 0:
+        # safety net — should not happen if due math matches buckets
+        session.add(
+            Payment(
+                shop_id=shop_id,
+                payment_type=PaymentType.customer_collection,
+                customer_id=customer_id,
+                method=method,
+                amount=remaining,
+                txn_id=data.txn_id if first_payment_id is None else None,
+                user_id=user.id,
+                note=data.note,
+            )
+        )
+
+    from app.modules.money.service import apply_delta
+
+    await apply_delta(
+        session,
+        shop_id,
+        method=method,
+        delta=Decimal(data.amount),
+        ref_type="customer_collection",
+        ref_id=customer_id,
+        note=f"Due collect · {' · '.join(applied[:4])}",
+        user_id=user.id,
     )
+
     await session.commit()
     return await _to_response(session, shop_id, customer)
 

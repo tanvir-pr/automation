@@ -10,6 +10,7 @@ from app.models.customer import Customer
 from app.models.enums import ShopStatus
 from app.models.expense import ExpenseCategory, ShopExpense
 from app.models.logistics import Delivery, Van
+from app.models.money import MoneyAccount, MoneyLedgerEntry
 from app.models.product import Batch, Product, ProductVariant
 from app.models.sales import Payment, Return, Sale, SaleItem
 from app.models.shift import CashClosing, Shift
@@ -37,6 +38,8 @@ __all__ = [
     "KnowledgeChunk",
     "ExpenseCategory",
     "ShopExpense",
+    "MoneyAccount",
+    "MoneyLedgerEntry",
     "Payment",
     "PaymentOrder",
     "Plan",

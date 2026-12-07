@@ -104,7 +104,7 @@ async def customer_ledger(
 async def ensure_due_link(
     customer_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> dict[str, str]:
     from sqlalchemy import select
     from app.models.customer import Customer

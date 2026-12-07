@@ -12,9 +12,13 @@ import {
 } from "react-native";
 import { ApiError, useAuth } from "../auth";
 import { api, setToken } from "../api";
-import { colors, radius, shadow, space } from "../theme";
+import { colors, radius, shadow, space, type } from "../theme";
+import { Atmosphere, Glass } from "../ui";
+import { BUSINESS_TYPE_LIST, type BusinessType } from "../shopProfiles";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export function LoginScreen() {
+  const insets = useSafeAreaInsets();
   const { login, refresh } = useAuth();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
@@ -22,6 +26,7 @@ export function LoginScreen() {
   const [shopName, setShopName] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [phone, setPhone] = useState("");
+  const [businessType, setBusinessType] = useState<BusinessType>("grocery");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +53,7 @@ export function LoginScreen() {
           email: email.trim(),
           password,
           phone: phone.trim() || undefined,
+          business_type: businessType,
         });
         await setToken(tok.access_token);
         await refresh();
@@ -61,20 +67,23 @@ export function LoginScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.hero}>
-        <Text style={styles.brand}>Dokan</Text>
-        <Text style={styles.tag}>কাউন্টারে দ্রুত, হিসাবে পরিষ্কার</Text>
-      </View>
-
+      <Atmosphere />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.pad}
+          contentContainerStyle={[
+            styles.pad,
+            { paddingTop: Math.max(insets.top, 24) + 28, paddingBottom: 40 },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.card}>
+          <Text style={type.kicker}>Dokan Assistant</Text>
+          <Text style={[type.largeTitle, { marginTop: 4 }]}>Dokan</Text>
+          <Text style={[type.subhead, { marginBottom: 22 }]}>কাউন্টারে দ্রুত, হিসাবে পরিষ্কার</Text>
+
+          <Glass style={styles.card} intensity={56}>
             <View style={styles.tabs}>
               <Pressable
                 style={[styles.tab, mode === "login" ? styles.tabOn : null]}
@@ -96,6 +105,28 @@ export function LoginScreen() {
 
             {mode === "signup" ? (
               <>
+                <Text style={styles.label}>Shop type</Text>
+                <View style={styles.typeWrap}>
+                  {BUSINESS_TYPE_LIST.map((p) => (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => setBusinessType(p.id)}
+                      style={[
+                        styles.typeChip,
+                        businessType === p.id ? { backgroundColor: p.accent, borderColor: p.accent } : null,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.typeChipText,
+                          businessType === p.id ? { color: "#fff" } : null,
+                        ]}
+                      >
+                        {p.bn}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
                 <Text style={styles.label}>Shop name</Text>
                 <TextInput
                   style={styles.input}
@@ -168,7 +199,7 @@ export function LoginScreen() {
                 </Text>
               )}
             </Pressable>
-          </View>
+          </Glass>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -177,46 +208,30 @@ export function LoginScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
-  hero: {
-    backgroundColor: colors.accent,
-    paddingTop: 72,
-    paddingBottom: 36,
-    paddingHorizontal: space.xl,
-  },
-  brand: { fontSize: 40, fontWeight: "900", color: "#fff", letterSpacing: -1 },
-  tag: { marginTop: 6, color: "rgba(255,255,255,0.85)", fontSize: 15, fontWeight: "600" },
-  pad: { padding: space.lg, marginTop: -20 },
-  card: {
-    backgroundColor: colors.panel,
-    borderRadius: radius.xl,
-    padding: space.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadow.card,
-  },
+  pad: { padding: space.lg },
+  card: { padding: space.lg },
   tabs: {
     flexDirection: "row",
-    gap: 8,
+    gap: 4,
     marginBottom: space.lg,
-    backgroundColor: colors.canvas,
-    borderRadius: radius.md,
+    backgroundColor: "rgba(16,24,23,0.06)",
+    borderRadius: radius.pill,
     padding: 4,
   },
-  tab: { flex: 1, paddingVertical: 10, borderRadius: radius.sm, alignItems: "center" },
+  tab: { flex: 1, paddingVertical: 9, borderRadius: radius.pill, alignItems: "center" },
   tabOn: { backgroundColor: colors.accent },
-  tabText: { fontWeight: "700", color: colors.muted },
+  tabText: { fontWeight: "600", color: colors.muted, fontSize: 15 },
   tabTextOn: { color: "#fff" },
-  label: { fontSize: 12, color: colors.muted, marginBottom: 6, fontWeight: "700" },
+  label: { fontSize: 13, color: colors.muted, marginBottom: 6, fontWeight: "600" },
   input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderWidth: 0,
+    borderRadius: radius.md,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     marginBottom: 14,
     color: colors.ink,
-    backgroundColor: "#fff",
-    fontSize: 15,
+    backgroundColor: "#F2F2F7",
+    fontSize: 17,
   },
   passwordRow: {
     flexDirection: "row",
@@ -225,28 +240,39 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   showBtn: {
-    height: 46,
-    paddingHorizontal: 12,
-    borderRadius: radius.sm,
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     justifyContent: "center",
-    backgroundColor: colors.chip,
+    backgroundColor: "rgba(255,255,255,0.5)",
   },
-  showText: { fontWeight: "700", color: colors.accent, fontSize: 12 },
+  showText: { fontWeight: "600", color: colors.accent, fontSize: 13 },
   btn: {
     backgroundColor: colors.accent,
-    borderRadius: radius.md,
-    paddingVertical: 15,
+    borderRadius: radius.pill,
+    paddingVertical: 16,
     alignItems: "center",
     marginTop: 4,
+    ...shadow.btn,
   },
-  btnText: { color: "#fff", fontWeight: "800", fontSize: 16 },
+  btnText: { color: "#fff", fontWeight: "700", fontSize: 17 },
   errorBox: {
     backgroundColor: colors.dangerSoft,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     padding: 10,
     marginBottom: 10,
   },
   error: { color: colors.danger, fontWeight: "600" },
+  typeWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 14 },
+  typeChip: {
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: "rgba(255,255,255,0.5)",
+  },
+  typeChipText: { fontSize: 12, fontWeight: "700", color: colors.ink },
 });

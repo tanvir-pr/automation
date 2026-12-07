@@ -18,6 +18,8 @@ export default function QuotationsPage() {
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
   const [name, setName] = useState("");
+  const [validUntil, setValidUntil] = useState("");
+  const [discount, setDiscount] = useState("0");
   const [lines, setLines] = useState<
     { variant_id: string; label: string; qty: string; unit_price: string }[]
   >([]);
@@ -70,7 +72,8 @@ export default function QuotationsPage() {
     try {
       await api.createQuotation({
         customer_name: name || null,
-        discount: "0",
+        discount: discount || "0",
+        valid_until: validUntil ? `${validUntil}T23:59:59Z` : null,
         items: lines.map((l) => ({
           variant_id: l.variant_id,
           qty: l.qty,
@@ -79,11 +82,30 @@ export default function QuotationsPage() {
         })),
       });
       setLines([]);
+      setDiscount("0");
       setMsg(bn ? "কোটেশন সেভ" : "Quotation saved");
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed");
     }
+  }
+
+  function shareQuoteWa(q: Quotation) {
+    const linesText = q.items
+      .map((it) => `• ${it.product_name || "item"} ${it.qty}×${money(it.unit_price)}`)
+      .join("\n");
+    const text = [
+      `Quote ${q.quote_no}`,
+      q.customer_name ? `To: ${q.customer_name}` : null,
+      linesText,
+      `${bn ? "মোট" : "Total"}: ৳${money(q.total)}`,
+      q.valid_until
+        ? `${bn ? "মেয়াদ" : "Valid until"}: ${new Date(q.valid_until).toLocaleDateString()}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   }
 
   async function convert(q: Quotation) {
@@ -151,12 +173,27 @@ export default function QuotationsPage() {
 
       <section className="panel space-y-3 p-4">
         <h2 className="text-sm font-semibold">{bn ? "নতুন কোট" : "New quote"}</h2>
-        <input
-          className="field"
-          placeholder={bn ? "কাস্টমার নাম (ঐচ্ছিক)" : "Customer name (optional)"}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input
+            className="field"
+            placeholder={bn ? "কাস্টমার নাম (ঐচ্ছিক)" : "Customer name (optional)"}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            className="field"
+            type="date"
+            value={validUntil}
+            onChange={(e) => setValidUntil(e.target.value)}
+            title={bn ? "মেয়াদ" : "Valid until"}
+          />
+          <input
+            className="field"
+            value={discount}
+            onChange={(e) => setDiscount(e.target.value)}
+            placeholder={bn ? "বিল ছাড় ৳" : "Bill discount ৳"}
+          />
+        </div>
         <div className="flex flex-wrap gap-2">
           <select
             className="field min-w-[200px] flex-1"
@@ -239,20 +276,28 @@ export default function QuotationsPage() {
                     </p>
                     <p className="text-xs text-[var(--muted)]">
                       {q.customer_name || "—"} · {q.status} · {q.items.length} items
+                      {q.valid_until
+                        ? ` · ${bn ? "মেয়াদ" : "until"} ${new Date(q.valid_until).toLocaleDateString()}`
+                        : ""}
                     </p>
                   </div>
-                  {q.status !== "converted" ? (
-                    <button
-                      className="btn btn-primary btn-sm"
-                      type="button"
-                      disabled={convertingId === q.id || !openShift}
-                      onClick={() => void convert(q)}
-                    >
-                      {convertingId === q.id ? "…" : bn ? "সেলে কনভার্ট" : "Convert"}
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => shareQuoteWa(q)}>
+                      WhatsApp
                     </button>
-                  ) : (
-                    <span className="text-xs text-[var(--accent)]">{bn ? "কনভার্টেড" : "Converted"}</span>
-                  )}
+                    {q.status !== "converted" ? (
+                      <button
+                        className="btn btn-primary btn-sm"
+                        type="button"
+                        disabled={convertingId === q.id || !openShift}
+                        onClick={() => void convert(q)}
+                      >
+                        {convertingId === q.id ? "…" : bn ? "সেলে কনভার্ট" : "Convert"}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-[var(--accent)]">{bn ? "কনভার্টেড" : "Converted"}</span>
+                    )}
+                  </div>
                 </div>
                 <ul className="mt-2 space-y-0.5 text-xs text-[var(--muted)]">
                   {q.items.map((it) => (

@@ -12,6 +12,8 @@ import { useRouter } from "next/navigation";
 import { api, getToken, setToken } from "./api";
 import type { User } from "./types";
 
+const USER_CACHE_KEY = "dokan_user_cache";
+
 type AuthState = {
   user: User | null;
   loading: boolean;
@@ -32,29 +34,60 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+function readCachedUser(): User | null {
+  if (typeof window === "undefined") return null;
+  if (!getToken()) return null;
+  try {
+    const raw = sessionStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(user: User | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) sessionStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    else sessionStorage.removeItem(USER_CACHE_KEY);
+  } catch {
+    /* ignore quota */
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
   const router = useRouter();
 
   const refresh = useCallback(async () => {
     if (!getToken()) {
       setUser(null);
+      writeCachedUser(null);
       setLoading(false);
       return;
     }
     try {
       const me = await api.me();
       setUser(me);
+      writeCachedUser(me);
     } catch {
       setToken(null);
       setUser(null);
+      writeCachedUser(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    const cached = readCachedUser();
+    if (cached) {
+      setUser(cached);
+      setLoading(false);
+    }
+    setHydrated(true);
     void refresh();
   }, [refresh]);
 
@@ -63,7 +96,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setToken(accessToken);
       const me = await api.me();
       setUser(me);
-      // Staff land on POS; managers/admins on dashboard
+      writeCachedUser(me);
+      setLoading(false);
       router.replace(me.role === "staff" ? "/pos" : "/dashboard");
     },
     [router],
@@ -102,12 +136,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
+    writeCachedUser(null);
     router.replace("/login");
   }, [router]);
 
   const value = useMemo(
-    () => ({ user, loading, login, signupShop, logout, refresh }),
-    [user, loading, login, signupShop, logout, refresh],
+    () => ({ user, loading: loading || !hydrated, login, signupShop, logout, refresh }),
+    [user, loading, hydrated, login, signupShop, logout, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -2,12 +2,13 @@ import { useCallback, useState } from "react";
 import { Text } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { api, ApiError } from "../api";
-import type { Product } from "../types";
+import type { Product, StockCount } from "../types";
 import { Btn, Card, Field, Msg, Screen } from "../ui";
 import { colors } from "../theme";
 
 export function StockScreen() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [history, setHistory] = useState<StockCount[]>([]);
   const [variantId, setVariantId] = useState("");
   const [qty, setQty] = useState("0");
   const [damageQty, setDamageQty] = useState("1");
@@ -17,8 +18,12 @@ export function StockScreen() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api.products();
+      const [data, counts] = await Promise.all([
+        api.products(),
+        api.stockCounts().catch(() => [] as StockCount[]),
+      ]);
       setProducts(data.items);
+      setHistory(counts);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed");
     }
@@ -88,7 +93,7 @@ export function StockScreen() {
   );
 
   return (
-    <Screen title="Stock" subtitle="Count / match · damage">
+    <Screen title="Stock" subtitle="Count / match · damage · history">
       <Msg text={error} />
       <Msg text={msg} tone="ok" />
       {lines.slice(0, 40).map((l) => (
@@ -124,6 +129,22 @@ export function StockScreen() {
         placeholder="Damage qty"
       />
       <Btn label="ক্ষতি রেকর্ড" tone="ghost" onPress={() => void recordDamage()} busy={busy} />
+
+      <Card>
+        <Text style={{ fontWeight: "800", color: colors.ink, marginBottom: 8 }}>
+          Count history
+        </Text>
+        {!history.length ? (
+          <Text style={{ color: colors.muted, fontSize: 12 }}>এখনো কোনো কাউন্ট নেই</Text>
+        ) : (
+          history.slice(0, 12).map((c) => (
+            <Text key={c.id} style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>
+              {new Date(c.created_at).toLocaleString()} · {c.lines.length} lines
+              {c.note ? ` · ${c.note}` : ""}
+            </Text>
+          ))
+        )}
+      </Card>
     </Screen>
   );
 }

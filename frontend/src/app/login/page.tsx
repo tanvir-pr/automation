@@ -300,9 +300,13 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  minLength={6}
+                  minLength={8}
                   autoComplete="new-password"
+                  title="Min 8 chars, letter + number"
                 />
+                <span className="mt-1 block text-[0.7rem] text-[var(--muted)]">
+                  {bn ? "কমপক্ষে ৮ অক্ষর + অক্ষর ও সংখ্যা" : "At least 8 chars with a letter and a number"}
+                </span>
               </label>
 
               <p className="text-xs text-[var(--muted)]">
@@ -340,7 +344,7 @@ export default function LoginPage() {
             </p>
             <ul className="mt-7 space-y-3 text-sm text-[var(--ink-soft)]">
               {[
-                bn ? "৯ ধরনের দোকান প্রোফাইল" : "9 shop-type profiles",
+                bn ? "১০ ধরনের দোকান প্রোফাইল" : "10 shop-type profiles",
                 bn ? "শিফট + ক্যাশ ক্লোজ" : "Shifts + cash close",
                 bn ? "বাকি, কুপন, কোটেশন" : "Dues, coupons, quotations",
               ].map((item) => (
@@ -395,7 +399,7 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
-                minLength={6}
+                minLength={1}
               />
             </label>
 

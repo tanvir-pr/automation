@@ -73,6 +73,17 @@ export function SalesScreen() {
           <Text style={{ fontWeight: "700", color: colors.ink }}>{selected.bill_no}</Text>
           <Text style={{ color: colors.muted }}>{money(selected.total)}</Text>
           <Btn label="Reprint receipt" onPress={() => void reprint()} busy={busy} />
+          <Btn
+            label="WhatsApp invoice"
+            tone="ghost"
+            onPress={() =>
+              void api
+                .notifySale(selected.bill_no, { channels: ["whatsapp"] })
+                .then(() => setError(""))
+                .catch((e) => setError(e instanceof ApiError ? e.message : "Notify failed"))
+            }
+            busy={busy}
+          />
           {receipt ? (
             <Text style={{ marginTop: 8, fontSize: 11, color: colors.ink }}>{receipt}</Text>
           ) : null}

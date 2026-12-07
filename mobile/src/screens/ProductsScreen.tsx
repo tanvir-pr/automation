@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,19 +10,31 @@ import {
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { useFocusEffect } from "@react-navigation/native";
 import { api, ApiError, money } from "../api";
 import type { Product } from "../types";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, radius, shadow, space } from "../theme";
+import { colors, radius, shadow, space, tabReserve, type } from "../theme";
+import { Atmosphere, Chip } from "../ui";
 
 export function ProductsScreen() {
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [onlyLow, setOnlyLow] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [mName, setMName] = useState("");
+  const [mRetail, setMRetail] = useState("");
+  const [mQty, setMQty] = useState("0");
   const [items, setItems] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editRetail, setEditRetail] = useState("");
   const [draft, setDraft] = useState<{
     name: string;
     category: string;
@@ -38,14 +50,58 @@ export function ProductsScreen() {
     setLoading(true);
     setError("");
     try {
-      const data = await api.products(q.trim() || undefined);
+      const data = await api.products(
+        q.trim() || undefined,
+        onlyLow || undefined,
+        category || undefined,
+      );
       setItems(data.items);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed");
     } finally {
       setLoading(false);
     }
-  }, [q]);
+  }, [q, onlyLow, category]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void api.productCategories().then((r) => setCategories(r.categories || [])).catch(() => undefined);
+    }, []),
+  );
+
+  async function saveManual() {
+    if (!mName.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.createProduct({
+        name: mName.trim(),
+        category: category || "General",
+        opening_qty: mQty || "0",
+        variants: [
+          {
+            name: "Default",
+            retail_price: mRetail || "0",
+            dealer_price: mRetail || "0",
+          },
+        ],
+      });
+      setMName("");
+      setMRetail("");
+      setMQty("0");
+      setManual(false);
+      setMsg("Product saved");
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function scanPhoto() {
     setError("");
@@ -112,9 +168,10 @@ export function ProductsScreen() {
   }
 
   return (
-    <View style={[styles.root, { paddingTop: Math.max(insets.top, 12) }]}>
-      <Text style={styles.kicker}>Inventory</Text>
-      <Text style={styles.title}>Products</Text>
+    <View style={[styles.root, { paddingTop: Math.max(insets.top, 12), paddingBottom: tabReserve }]}>
+      <Atmosphere />
+      <Text style={type.kicker}>ইনভেন্টরি</Text>
+      <Text style={[type.largeTitle, { marginBottom: 12 }]}>পণ্য</Text>
       <View style={styles.row}>
         <TextInput
           style={[styles.input, { flex: 1 }]}
@@ -129,6 +186,28 @@ export function ProductsScreen() {
         </Pressable>
       </View>
 
+      <View style={styles.chipWrap}>
+        <Chip label="All" active={!category} onPress={() => setCategory("")} />
+        {categories.map((c) => (
+          <Chip key={c} label={c} active={category === c} onPress={() => setCategory(c)} />
+        ))}
+      </View>
+      <View style={styles.row}>
+        <Chip label="Low stock" active={onlyLow} onPress={() => setOnlyLow((v) => !v)} />
+        <Chip label="Manual add" active={manual} onPress={() => setManual((v) => !v)} />
+      </View>
+      {manual ? (
+        <View style={styles.draft}>
+          <TextInput style={styles.input} placeholder="Name" placeholderTextColor={colors.muted} value={mName} onChangeText={setMName} />
+          <View style={styles.row}>
+            <TextInput style={[styles.input, { flex: 1 }]} placeholder="Retail" keyboardType="decimal-pad" placeholderTextColor={colors.muted} value={mRetail} onChangeText={setMRetail} />
+            <TextInput style={[styles.input, { flex: 1 }]} placeholder="Open qty" keyboardType="decimal-pad" placeholderTextColor={colors.muted} value={mQty} onChangeText={setMQty} />
+          </View>
+          <Pressable style={styles.btn} onPress={() => void saveManual()} disabled={busy}>
+            <Text style={styles.btnText}>Save product</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <Pressable style={styles.btn} onPress={() => void scanPhoto()} disabled={busy}>
         <Text style={styles.btnText}>{busy ? "Working…" : "Scan packaging photo"}</Text>
       </Pressable>
@@ -198,15 +277,25 @@ export function ProductsScreen() {
               <Text style={{ fontWeight: "700", color: colors.ink }}>কোনো পণ্য নেই</Text>
               <Text style={{ color: colors.muted, marginTop: 4 }}>সার্চ বদলান, বা ছবি দিয়ে অ্যাড করুন</Text>
             </View>
-          ) : null
+          ) : (
+            <View />
+          )
         }
         renderItem={({ item }) => {
           const v = item.variants[0];
           const low = v
             ? Number(v.current_stock) <= Number(v.low_stock_threshold)
             : false;
+          const editing = editId === item.id;
           return (
-            <View style={styles.card}>
+            <Pressable
+              style={styles.card}
+              onPress={() => {
+                setEditId(item.id);
+                setEditName(item.name);
+                setEditRetail(v ? String(v.retail_price) : "");
+              }}
+            >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <Text style={styles.cardTitle}>{item.name}</Text>
                 <Text style={{ fontWeight: "800", color: colors.ink }}>
@@ -217,7 +306,48 @@ export function ProductsScreen() {
                 {item.category || "—"}
                 {v ? ` · stock ${v.current_stock}` : ""}
               </Text>
-            </View>
+              {editing ? (
+                <View style={{ marginTop: 10 }}>
+                  <TextInput
+                    style={styles.input}
+                    value={editName}
+                    onChangeText={setEditName}
+                    placeholder="Name"
+                    placeholderTextColor={colors.muted}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    value={editRetail}
+                    onChangeText={setEditRetail}
+                    keyboardType="decimal-pad"
+                    placeholder="Retail"
+                    placeholderTextColor={colors.muted}
+                  />
+                  <Pressable
+                    style={styles.btn}
+                    disabled={busy}
+                    onPress={() =>
+                      void (async () => {
+                        setBusy(true);
+                        try {
+                          await api.updateProduct(item.id, { name: editName.trim() });
+                          if (v) await api.updateVariant(v.id, { retail_price: editRetail });
+                          setEditId(null);
+                          setMsg("Updated");
+                          await load();
+                        } catch (e) {
+                          setError(e instanceof ApiError ? e.message : "Update failed");
+                        } finally {
+                          setBusy(false);
+                        }
+                      })()
+                    }
+                  >
+                    <Text style={styles.btnText}>Save changes</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </Pressable>
           );
         }}
       />
@@ -227,34 +357,26 @@ export function ProductsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas, padding: space.lg },
-  kicker: {
-    color: colors.accent,
-    fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "800",
-    marginBottom: 12,
-    color: colors.ink,
-    letterSpacing: -0.4,
-  },
   row: { flexDirection: "row", gap: 8, marginBottom: 10 },
+  chipWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    marginBottom: 8,
+  },
   input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderWidth: 0,
+    borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    backgroundColor: "#fff",
+    backgroundColor: "#FFFFFF",
     color: colors.ink,
     marginBottom: 8,
+    fontSize: 16,
   },
   btnSm: {
     backgroundColor: colors.accent,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     paddingHorizontal: 16,
     justifyContent: "center",
     marginBottom: 8,
@@ -262,29 +384,29 @@ const styles = StyleSheet.create({
   btnSmText: { color: "#fff", fontWeight: "700" },
   btn: {
     backgroundColor: colors.accent,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     paddingVertical: 12,
     alignItems: "center",
     marginBottom: 10,
   },
   btnText: { color: "#fff", fontWeight: "800" },
   draft: {
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
+    backgroundColor: "rgba(255,255,255,0.62)",
+    borderRadius: radius.lg,
     padding: 12,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     ...shadow.soft,
   },
   preview: { width: "100%", height: 140, borderRadius: 8, marginBottom: 8 },
   card: {
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
+    backgroundColor: "rgba(255,255,255,0.62)",
+    borderRadius: radius.lg,
     padding: 12,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     ...shadow.soft,
   },
   cardTitle: { fontWeight: "700", color: colors.ink },

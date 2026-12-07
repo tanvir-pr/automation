@@ -17,13 +17,15 @@ export default function CustomersPage() {
   const { t, lang } = useI18n();
   const bn = lang === "bn";
   const [area, setArea] = useState("");
+  const [search, setSearch] = useState("");
+  const [sortDue, setSortDue] = useState(false);
   const [items, setItems] = useState<Customer[]>([]);
   const [selected, setSelected] = useState<Customer | null>(null);
   const [history, setHistory] = useState<CustomerHistoryItem[]>([]);
   const [ledger, setLedger] = useState<PartyLedgerEntry[]>([]);
   const [tab, setTab] = useState<"ledger" | "bills">("ledger");
   const [collectAmt, setCollectAmt] = useState("500");
-  const [collectMethod, setCollectMethod] = useState<"cash" | "bkash" | "nagad">("cash");
+  const [collectMethod, setCollectMethod] = useState<"cash" | "bkash" | "nagad" | "bank">("cash");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -31,6 +33,7 @@ export default function CustomersPage() {
   const [newPhone, setNewPhone] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newArea, setNewArea] = useState("");
+  const [newOpeningDue, setNewOpeningDue] = useState("");
   const [creating, setCreating] = useState(false);
   const [editLimit, setEditLimit] = useState("");
   const [editName, setEditName] = useState("");
@@ -146,11 +149,13 @@ export default function CustomersPage() {
         email,
         area: newArea.trim() || null,
         credit_limit: 0,
+        opening_due: newOpeningDue.trim() || 0,
       });
       setNewName("");
       setNewPhone("");
       setNewEmail("");
       setNewArea("");
+      setNewOpeningDue("");
       setMsg(bn ? "কাস্টমার যোগ হয়েছে" : "Customer added");
       await load();
       void openCustomer(c);
@@ -167,7 +172,7 @@ export default function CustomersPage() {
 
       <SectionTip kind="customers" />
 
-      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
         <input
           className="field"
           placeholder={bn ? "নাম" : "Name"}
@@ -193,6 +198,14 @@ export default function CustomersPage() {
           value={newArea}
           onChange={(e) => setNewArea(e.target.value)}
         />
+        <input
+          className="field"
+          inputMode="decimal"
+          placeholder={bn ? "খাতা ওপেনিং বাকি ৳" : "Opening due ৳"}
+          value={newOpeningDue}
+          onChange={(e) => setNewOpeningDue(e.target.value)}
+          title={bn ? "কাগজের খাতা থেকে পুরনো বাকি" : "Import paper khata balance"}
+        />
         <button
           className="btn btn-primary"
           type="button"
@@ -210,7 +223,16 @@ export default function CustomersPage() {
           void load();
         }}
       >
-        <label className="field-label min-w-[200px] flex-1">
+        <label className="field-label min-w-[160px]">
+          {bn ? "সার্চ" : "Search"}
+          <input
+            className="field mt-2"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={bn ? "নাম / ফোন" : "Name / phone"}
+          />
+        </label>
+        <label className="field-label min-w-[160px] flex-1">
           {bn ? "এলাকা" : "Area"}
           <input
             className="field mt-2"
@@ -218,6 +240,10 @@ export default function CustomersPage() {
             onChange={(e) => setArea(e.target.value)}
             placeholder={t("customers.areaPlaceholder")}
           />
+        </label>
+        <label className="flex items-end gap-2 pb-2 text-sm">
+          <input type="checkbox" checked={sortDue} onChange={(e) => setSortDue(e.target.checked)} />
+          {bn ? "বাকি বেশি আগে" : "Highest due first"}
         </label>
         <button className="btn btn-primary" type="submit">
           {t("customers.filter")}
@@ -271,7 +297,22 @@ export default function CustomersPage() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((c) => (
+                {[...items]
+                  .filter((c) => {
+                    const q = search.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      c.name.toLowerCase().includes(q) ||
+                      c.phone.includes(q) ||
+                      (c.email || "").toLowerCase().includes(q)
+                    );
+                  })
+                  .sort((a, b) =>
+                    sortDue
+                      ? Number(b.current_due) - Number(a.current_due)
+                      : a.name.localeCompare(b.name),
+                  )
+                  .map((c) => (
                   <tr
                     key={c.id}
                     className={`cursor-pointer ${selected?.id === c.id ? "bg-[var(--surface-2)]" : ""}`}
@@ -521,6 +562,7 @@ export default function CustomersPage() {
                   <option value="cash">Cash</option>
                   <option value="bkash">bKash</option>
                   <option value="nagad">Nagad</option>
+                  <option value="bank">Bank</option>
                 </select>
                 <button className="btn btn-primary shrink-0" type="button" onClick={() => void collect()}>
                   {bn ? "কালেক্ট" : "Collect"}

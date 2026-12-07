@@ -21,11 +21,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             "/api/v1/auth/signup-shop",
             "/api/v1/auth/accept-invite",
             "/api/v1/chat",
+            "/api/v1/billing/sslcommerz/ipn",
         )
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path.rstrip("/") or "/"
-        if path not in self._paths and not path.startswith("/api/v1/chat"):
+        limited = (
+            path in self._paths
+            or path.startswith("/api/v1/chat")
+            or path.startswith("/api/v1/public/")
+        )
+        if not limited:
             return await call_next(request)
 
         client = request.client.host if request.client else "unknown"

@@ -38,8 +38,26 @@ async def list_sales(
     session: Annotated[AsyncSession, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    from_date: str | None = Query(None),
+    to_date: str | None = Query(None),
+    method: str | None = Query(None),
+    q: str | None = Query(None),
 ) -> list[SaleResponse]:
-    return await service.list_sales(session, user.shop_id, limit=limit)
+    from datetime import date
+
+    fd = date.fromisoformat(from_date) if from_date else None
+    td = date.fromisoformat(to_date) if to_date else None
+    return await service.list_sales(
+        session,
+        user.shop_id,
+        limit=limit,
+        offset=offset,
+        from_date=fd,
+        to_date=td,
+        method=method,
+        q=q,
+    )
 
 
 @router.get("/by-bill/{bill_no}", response_model=SaleResponse)
@@ -70,6 +88,15 @@ async def notify_sale(
     ],
 ) -> SaleNotifyResponse:
     return await service.notify_sale(session, user.shop_id, bill_no, body)
+
+
+@returns_router.get("", response_model=list[ReturnResponse])
+async def list_returns(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    limit: int = Query(50, ge=1, le=200),
+) -> list[ReturnResponse]:
+    return await service.list_returns(session, user.shop_id, limit=limit)
 
 
 @returns_router.post("", response_model=ReturnResponse, status_code=status.HTTP_201_CREATED)

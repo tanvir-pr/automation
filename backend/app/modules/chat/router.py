@@ -20,7 +20,10 @@ router = APIRouter(prefix="/api/v1/chat", tags=["chat"])
 async def chat(
     body: ChatRequest,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    user: Annotated[
+        User,
+        Depends(require_roles(UserRole.admin, UserRole.manager, UserRole.staff)),
+    ],
     _: Annotated[User, Depends(require_ai_entitlement)],
 ) -> ChatResponse:
     preview = (body.message or "").strip().replace("\n", " ")[:80]

@@ -1,0 +1,11 @@
+---
+description: Never add Cursor as git co-author or GitHub contributor
+alwaysApply: true
+---
+
+# No Cursor on git / GitHub
+
+- Never add `Co-authored-by: Cursor` or any `cursoragent@cursor.com` trailer to commits.
+- Never set author/committer to Cursor. Always use the repo owner (`tanvir-pr` / their git identity).
+- When committing or pushing for this user, strip any Cursor co-author trailers before the commit is created.
+- Do not mention Cursor as a contributor in README, release notes, or PR bodies.

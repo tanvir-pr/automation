@@ -49,6 +49,7 @@ class ShiftSummaryResponse(BaseModel):
     cash_sales: Decimal
     bkash_sales: Decimal
     nagad_sales: Decimal
+    bank_sales: Decimal = Decimal("0")
     credit_sales: Decimal
     points_discount: Decimal = Decimal("0")
     bill_discount: Decimal = Decimal("0")

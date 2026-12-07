@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { LanguageSwitch, useI18n } from "@/lib/i18n";
 import { ThemeSwitch } from "@/lib/theme";
@@ -194,6 +194,7 @@ const GROUPS: { en: string; bn: string; items: NavItem[] }[] = [
       { href: "/suppliers", en: "Suppliers", bn: "সাপ্লায়ার", icon: "suppliers" },
       { href: "/stock", en: "Stock count", bn: "স্টক গণনা", icon: "stock" },
       { href: "/costs", en: "Costs / loss", bn: "খরচ / ক্ষতি", icon: "costs" },
+      { href: "/money", en: "Money / wallets", bn: "টাকা / ওয়ালেট", icon: "costs" },
     ],
   },
   {
@@ -236,9 +237,30 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const [queued, setQueued] = useState(0);
   const profile = getShopProfile(user?.shop?.business_type);
 
+  const staffAllowed = useMemo(
+    () =>
+      new Set([
+        "/pos",
+        "/sales",
+        "/returns",
+        "/products",
+        "/customers",
+        "/shifts",
+      ]),
+    [],
+  );
+
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!user || user.role !== "staff") return;
+    const allowed =
+      staffAllowed.has(pathname) ||
+      [...staffAllowed].some((h) => pathname.startsWith(`${h}/`));
+    if (!allowed) router.replace("/pos");
+  }, [user, pathname, router, staffAllowed]);
 
   useEffect(() => {
     const sync = () => {
@@ -265,22 +287,20 @@ export function PortalShell({ children }: { children: ReactNode }) {
     };
   }, [profile.accent, profile.id]);
 
-  if (loading || !user) {
+  // Only block when we have no user yet — cached session keeps portal usable while /me refreshes
+  if (!user) {
     return (
-      <main className="grid min-h-screen place-items-center">
-        <p className="text-sm text-[var(--muted)]">{t("nav.checkingSession")}</p>
+      <main className="grid min-h-screen place-items-center p-6">
+        <div className="panel rise-in w-full max-w-sm space-y-3 p-5">
+          <div className="skeleton h-3 w-28" />
+          <div className="skeleton h-8 w-40" />
+          <div className="skeleton h-3 w-full" />
+          <p className="pt-1 text-sm text-[var(--muted)]">{t("nav.checkingSession")}</p>
+        </div>
       </main>
     );
   }
 
-  const staffAllowed = new Set([
-    "/pos",
-    "/sales",
-    "/returns",
-    "/products",
-    "/customers",
-    "/shifts",
-  ]);
   const isStaff = user.role === "staff";
 
   const groups = GROUPS.map((group) => ({
@@ -430,8 +450,10 @@ export function PortalShell({ children }: { children: ReactNode }) {
             <LanguageSwitch />
           </div>
         </div>
-        <div className="shell-content fade-up" data-wide={wide ? "true" : "false"}>
-          {children}
+        <div className="shell-content" data-wide={wide ? "true" : "false"}>
+          <div key={pathname} className="page-enter">
+            {children}
+          </div>
         </div>
       </div>
 

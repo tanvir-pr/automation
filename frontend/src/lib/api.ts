@@ -22,11 +22,16 @@ import type {
   Delivery,
   DueReminderResult,
   NotifyResult,
+  OcrInvoiceResult,
   PartyLedgerEntry,
+  SaleReturn,
+  StockCount,
   Quotation,
   ExpiringItem,
   Invoice,
   LowStockItem,
+  MoneyAccount,
+  MoneyLedgerEntry,
   Plan,
   PlatformBusinessTypeChangeRequest,
   PlatformShop,
@@ -94,6 +99,17 @@ async function request<T>(
   }
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (!res.ok) {
+    if (res.status === 401 && auth && typeof window !== "undefined") {
+      localStorage.removeItem("dokan_token");
+      try {
+        sessionStorage.removeItem("dokan_user_cache");
+      } catch {
+        /* ignore */
+      }
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.assign("/login");
+      }
+    }
     throw new ApiError(res.status, await readError(res));
   }
   if (res.status === 204) return undefined as T;
@@ -329,7 +345,29 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  sales: (limit = 30) => request<Sale[]>(`/api/v1/sales?limit=${limit}`),
+  sales: (
+    limit = 30,
+    opts?: {
+      offset?: number;
+      from_date?: string;
+      to_date?: string;
+      method?: string;
+      q?: string;
+    },
+  ) => {
+    const params = new URLSearchParams();
+    params.set("limit", String(limit));
+    if (opts?.offset != null) params.set("offset", String(opts.offset));
+    if (opts?.from_date) params.set("from_date", opts.from_date);
+    if (opts?.to_date) params.set("to_date", opts.to_date);
+    if (opts?.method) params.set("method", opts.method);
+    if (opts?.q) params.set("q", opts.q);
+    return request<Sale[]>(`/api/v1/sales?${params.toString()}`);
+  },
+
+  returns: (limit = 50) => request<SaleReturn[]>(`/api/v1/returns?limit=${limit}`),
+
+  stockCounts: () => request<StockCount[]>(`/api/v1/stock/counts`),
 
   saleByBill: (billNo: string) =>
     request<Sale>(`/api/v1/sales/by-bill/${encodeURIComponent(billNo)}`),
@@ -404,9 +442,36 @@ export const api = {
     email: string;
     area?: string | null;
     credit_limit?: string | number;
+    opening_due?: string | number;
     offer_opt_in?: boolean;
   }) =>
     request<Customer>("/api/v1/customers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  moneyAccounts: () =>
+    request<{ accounts: MoneyAccount[]; total: string }>("/api/v1/money"),
+
+  moneyLedger: (kind?: string, limit = 50) => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (kind) q.set("kind", kind);
+    return request<MoneyLedgerEntry[]>(`/api/v1/money/ledger?${q}`);
+  },
+
+  moneyTransfer: (body: {
+    from_kind: string;
+    to_kind: string;
+    amount: string | number;
+    note?: string | null;
+  }) =>
+    request<{ accounts: MoneyAccount[]; total: string }>("/api/v1/money/transfer", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  moneyAdjust: (body: { kind: string; balance: string | number; note?: string | null }) =>
+    request<{ accounts: MoneyAccount[]; total: string }>("/api/v1/money/adjust", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -614,8 +679,11 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  ocrInvoice: (body: unknown) =>
-    request("/api/v1/ops/invoices/ocr", { method: "POST", body: JSON.stringify(body) }),
+  ocrInvoice: (body: { text?: string | null; image_base64?: string | null }) =>
+    request<OcrInvoiceResult>("/api/v1/ops/invoices/ocr", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   syncSales: (body: unknown) =>
     request("/api/v1/sync/sales", { method: "POST", body: JSON.stringify(body) }),

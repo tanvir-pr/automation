@@ -4,7 +4,16 @@ export type User = {
   email: string;
   role: "admin" | "manager" | "staff";
   shop_id?: string;
-  shop?: { id: string; name: string; slug: string; status: string } | null;
+  shop?: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    business_type?: string;
+    phone?: string | null;
+    address?: string | null;
+    logo_url?: string | null;
+  } | null;
 };
 
 export type Variant = {
@@ -47,6 +56,12 @@ export type SalesSummary = {
   estimated_profit?: string;
   bill_count?: number;
   total_points_discount?: string;
+  total_discount?: string;
+  cash?: string;
+  bkash?: string;
+  nagad?: string;
+  bank?: string;
+  credit?: string;
 };
 
 export type LowStockItem = {
@@ -99,11 +114,46 @@ export type CustomerHistoryItem = {
   created_at?: string;
 };
 
+export type MoneyAccount = {
+  id: string;
+  kind: string;
+  name: string;
+  balance: string;
+  is_system: boolean;
+};
+
+export type MoneyLedgerEntry = {
+  id: string;
+  account_id: string;
+  account_kind?: string | null;
+  account_name?: string | null;
+  delta: string;
+  balance_after: string;
+  ref_type: string;
+  ref_id?: string | null;
+  note?: string | null;
+  created_at: string;
+};
+
+export type StockCount = {
+  id: string;
+  note?: string | null;
+  created_at: string;
+  lines: {
+    id: string;
+    variant_id: string;
+    expected_qty: string;
+    counted_qty: string;
+    difference: string;
+  }[];
+};
+
 export type Supplier = {
   id: string;
   name: string;
   phone?: string | null;
   balance?: string;
+  current_due?: string;
 };
 
 export type Purchase = {
@@ -176,15 +226,114 @@ export type AutomationSettings = {
 export type Delivery = {
   id: string;
   status: string;
+  destination?: string | null;
   area?: string | null;
+  sale_id?: string | null;
+  van_id?: string | null;
   van_name?: string | null;
+  note?: string | null;
 };
 
 export type Van = {
   id: string;
   name: string;
   plate?: string | null;
+  plate_no?: string | null;
 };
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
-export type ChatResponse = { reply: string; actions?: unknown[] };
+export type ToolInvocation = {
+  name: string;
+  arguments: Record<string, unknown>;
+  result_preview: string;
+};
+export type ChatResponse = {
+  reply: string;
+  tools_used?: ToolInvocation[];
+  provider?: string;
+  actions?: unknown[];
+};
+
+export type Coupon = {
+  id: string;
+  code: string;
+  discount_type: "percent" | "fixed" | string;
+  value: string;
+  min_bill: string;
+  usage_limit: number | null;
+  used_count: number;
+  is_active: boolean;
+};
+
+export type CouponPreview = {
+  code: string;
+  discount: string;
+};
+
+export type Quotation = {
+  id: string;
+  quote_no: string;
+  customer_name: string | null;
+  status: string;
+  total: string;
+  converted_sale_id: string | null;
+  created_at: string;
+  items: {
+    id: string;
+    variant_id: string;
+    qty: string;
+    unit_price: string;
+    product_name?: string | null;
+    variant_name?: string | null;
+  }[];
+};
+
+export type ExpenseCategoryItem = {
+  id?: string | null;
+  code: string;
+  label_en: string;
+  label_bn: string;
+  source: string;
+};
+
+export type ShopExpense = {
+  id: string;
+  category: string;
+  title: string;
+  amount: string;
+  expense_date: string;
+  payment_method: string | null;
+  note: string | null;
+  reason?: string | null;
+  product_name?: string | null;
+  qty?: string | null;
+};
+
+export type ExpenseSummary = {
+  total_amount: string;
+  loss_amount: string;
+  operating_amount: string;
+  by_category: { category: string; total: string; count: number }[];
+};
+
+export type InventoryValuation = {
+  sku_count: number;
+  total_qty: string;
+  stock_at_cost: string;
+  stock_at_sell: string;
+  estimated_margin: string;
+};
+
+export type ShopFinanceSnapshot = {
+  inventory: InventoryValuation;
+  expenses_month: ExpenseSummary;
+  expenses_today: ExpenseSummary;
+};
+
+export type Branch = {
+  id: string;
+  name: string;
+  code?: string | null;
+  address?: string | null;
+  phone?: string | null;
+};

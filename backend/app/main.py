@@ -7,6 +7,7 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.rate_limit import RateLimitMiddleware
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.session import AsyncSessionLocal
 from app.mcp.http import McpApiKeyMiddleware, mcp_http_app
 from app.mcp.server import mcp
@@ -20,6 +21,7 @@ from app.modules.commissions.router import router as commissions_router
 from app.modules.customers.router import router as customers_router
 from app.modules.expenses.router import router as expenses_router
 from app.modules.logistics.router import router as logistics_router
+from app.modules.money.router import router as money_router
 from app.modules.ops.router import router as ops_router
 from app.modules.platform.router import router as platform_router
 from app.modules.products.router import router as products_router
@@ -95,6 +97,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(RateLimitMiddleware, limit=40, window=60)
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(McpApiKeyMiddleware)
 app.include_router(auth_router)
 app.include_router(billing_router)
@@ -106,6 +109,7 @@ app.include_router(suppliers_router)
 app.include_router(purchases_router)
 app.include_router(stock_router)
 app.include_router(expenses_router)
+app.include_router(money_router)
 app.include_router(customers_router)
 app.include_router(sales_router)
 app.include_router(returns_router)

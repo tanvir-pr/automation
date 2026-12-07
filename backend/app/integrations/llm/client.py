@@ -82,7 +82,7 @@ class OpenAICompatibleClient:
         api_key: str | None = None,
         base_url: str | None = None,
         model: str | None = None,
-        timeout: float = 25.0,
+        timeout: float = 45.0,
     ) -> None:
         self.api_key = (api_key if api_key is not None else settings.LLM_API_KEY).strip()
         self.base_url = (base_url if base_url is not None else settings.LLM_BASE_URL).rstrip("/")
@@ -176,6 +176,18 @@ def _mock_summarize_tools(tool_bits: list[ChatMessage]) -> str:
             return f"লো স্টক আইটেম: {data.get('count', 0)}টি।"
         if name == "customer_due" and isinstance(data, dict):
             return f"বাকি সংক্রান্ত ফলাফল: {data.get('count', len(data.get('customers') or []))}টি।"
+        if name == "today_briefing" and isinstance(data, dict):
+            acts = data.get("suggested_actions") or []
+            tip = acts[0] if acts else "আজকের ব্রিফিং প্রস্তুত।"
+            return f"আজকের ব্রিফিং: বিক্রি ৳{(data.get('sales') or {}).get('total_sales', '0')} · {tip}"
+        if name == "expense_summary" and isinstance(data, dict):
+            return f"খরচ মোট ৳{data.get('total_amount', '0')}।"
+        if name == "supplier_due" and isinstance(data, dict):
+            return f"সাপ্লায়ার বকেয়া: {data.get('count', 0)}টি।"
+        if name == "staff_performance" and isinstance(data, dict):
+            return f"স্টাফ পারফরম্যান্স: {data.get('count', 0)} জন।"
+        if name == "draft_customer_message" and isinstance(data, dict):
+            return str(data.get("body") or "মেসেজ খসড়া তৈরি হয়েছে।")
     return "নিচের কার্ডে তথ্য দেখানো হলো।"
 
 
@@ -183,6 +195,15 @@ class MockLLMClient:
     """Keyword → single tool call, then summarize tool JSON. No API key needed."""
 
     RULES: list[tuple[re.Pattern[str], str, dict[str, Any]]] = [
+        (
+            re.compile(
+                r"আজকের\s*কাজ|what should i do|today.?s?\s*brief|briefing|"
+                r"আজ\s*কী\s*কর|দোকান\s*চেক|morning\s*brief|daily\s*brief",
+                re.I,
+            ),
+            "today_briefing",
+            {},
+        ),
         (
             re.compile(
                 r"ফেরত|রিটার্ন|return|take\s*back|exchange|এক্সচেঞ্জ|"
@@ -195,6 +216,25 @@ class MockLLMClient:
             "search_policy",
             {},
         ),
+        (
+            re.compile(
+                r"(?:\bSMS\b|\bsms\b|এসএমএস|whats?\s*app|মেসেজ\s*খসড়া|খসড়া\s*(?:বানা|লেখ)|"
+                r"draft\s*(?:a\s*)?(?:due\s*)?(?:reminder\s*)?(?:sms|message|whatsapp)|"
+                r"বাকি\s*SMS|(?:বাকি|due).{0,40}(?:sms|এসএমএস|মেসেজ)|"
+                r"(?:sms|এসএমএস).{0,20}(?:পাঠা|লেখ|বানা|খসড়া|draft))",
+                re.I,
+            ),
+            "draft_customer_message",
+            {"kind": "due_reminder"},
+        ),
+        (
+            re.compile(r"অফার\s*লেখ|draft\s*offer|অফার\s*SMS|offer\s*sms", re.I),
+            "draft_customer_message",
+            {"kind": "offer"},
+        ),
+        (re.compile(r"খরচ|expense|cost\s*summary|খরচের\s*সারাংশ", re.I), "expense_summary", {"period": "month"}),
+        (re.compile(r"সাপ্লায়ার\s*বাকি|supplier\s*due|পাওনা|payable", re.I), "supplier_due", {}),
+        (re.compile(r"স্টাফ|staff\s*perf|কর্মচারী.*বিক্রি|who\s*sold", re.I), "staff_performance", {"period": "today"}),
         (re.compile(r"বাকি|due|credit|করীম|karim|rahima", re.I), "customer_due", {}),
         (re.compile(r"মৌসুম|season|শীত|গরম|winter|summer|জানুয়ার|january", re.I), "seasonal_top_products", {"season": "winter_start"}),
         (re.compile(r"অর্ডার|reorder|কিনতে|\border\b", re.I), "reorder_suggestion", {"cover_days": 14}),
@@ -253,6 +293,16 @@ class MockLLMClient:
                     call_args["query"] = user_text.strip()[:80] or "School Bag"
                 if name == "search_policy":
                     call_args["query"] = user_text.strip()[:200]
+                if name == "draft_customer_message":
+                    phone = re.search(r"01[3-9]\d{8}", user_text)
+                    if phone:
+                        call_args["customer_query"] = phone.group(0)
+                    elif re.search(r"karim|করীম|করিম", user_text, re.I):
+                        call_args["customer_query"] = "Karim"
+                    elif re.search(r"rahima|রহিমা", user_text, re.I):
+                        call_args["customer_query"] = "Rahima"
+                    if re.search(r"অফার|offer", user_text, re.I):
+                        call_args["kind"] = "offer"
                 if name == "customer_due":
                     if re.search(r"karim|করীম|করিম", user_text, re.I):
                         call_args["query"] = "Karim"

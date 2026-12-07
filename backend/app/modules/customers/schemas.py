@@ -12,6 +12,11 @@ class CustomerCreate(BaseModel):
     email: str = Field(min_length=3, max_length=255)
     area: str | None = Field(default=None, max_length=120)
     credit_limit: Decimal = Field(default=Decimal("0"), ge=0)
+    opening_due: Decimal = Field(
+        default=Decimal("0"),
+        ge=0,
+        description="Paper khata opening balance when migrating into Dokan",
+    )
     offer_opt_in: bool = False
 
     @field_validator("email")

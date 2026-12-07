@@ -173,6 +173,7 @@ export type SalesSummary = {
   cash: string;
   bkash: string;
   nagad: string;
+  bank?: string;
   credit: string;
   estimated_profit: string;
   by_staff: {
@@ -312,6 +313,35 @@ export type Quotation = {
   }[];
 };
 
+export type SaleReturn = {
+  id: string;
+  sale_id: string;
+  sale_item_id: string;
+  variant_id: string;
+  batch_id?: string | null;
+  qty: string;
+  reason?: string | null;
+  is_damaged: boolean;
+  refund_amount: string;
+  created_at: string;
+  bill_no?: string | null;
+  product_name?: string | null;
+  variant_name?: string | null;
+};
+
+export type StockCount = {
+  id: string;
+  note?: string | null;
+  created_at: string;
+  lines: {
+    id: string;
+    variant_id: string;
+    expected_qty: string;
+    counted_qty: string;
+    difference: string;
+  }[];
+};
+
 export type Sale = {
   id: string;
   bill_no: string;
@@ -347,6 +377,27 @@ export type Sale = {
     points_balance: number;
     points_discount: string;
   } | null;
+};
+
+export type MoneyAccount = {
+  id: string;
+  kind: string;
+  name: string;
+  balance: string;
+  is_system: boolean;
+};
+
+export type MoneyLedgerEntry = {
+  id: string;
+  account_id: string;
+  account_kind?: string | null;
+  account_name?: string | null;
+  delta: string;
+  balance_after: string;
+  ref_type: string;
+  ref_id?: string | null;
+  note?: string | null;
+  created_at: string;
 };
 
 export type Supplier = {
@@ -424,6 +475,25 @@ export type CatalogImportPreview = {
   invalid_rows: number;
   can_import: boolean;
   rows: CatalogImportRow[];
+};
+
+export type OcrInvoiceLine = {
+  name: string;
+  qty?: string | null;
+  cost_price?: string | null;
+  barcode?: string | null;
+  expiry_date?: string | null;
+  matched_variant_id?: string | null;
+  matched_label?: string | null;
+  match_kind?: string | null;
+};
+
+export type OcrInvoiceResult = {
+  provider: string;
+  lines: OcrInvoiceLine[];
+  raw_notes?: string | null;
+  matched_count?: number;
+  unmatched_count?: number;
 };
 
 export type ExpenseCategoryItem = {
@@ -505,6 +575,7 @@ export type ShiftSummary = {
   cash_sales: string;
   bkash_sales: string;
   nagad_sales: string;
+  bank_sales?: string;
   credit_sales: string;
   points_discount?: string;
   bill_discount?: string;

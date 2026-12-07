@@ -10,7 +10,7 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3 pb-1 sm:flex-row sm:items-end sm:justify-between">
+    <header className="page-header-enter flex flex-col gap-3 pb-1 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h1 className="page-title">{title}</h1>
         {subtitle ? <p className="page-sub">{subtitle}</p> : null}
@@ -41,7 +41,7 @@ export function StatCard({
 }) {
   return (
     <article
-      className="panel stat-card p-4"
+      className="panel stat-card anim-lift p-4"
       style={{ ["--stat-tone" as string]: TONE_COLOR[tone] || TONE_COLOR.default }}
     >
       <p className="text-[0.78rem] font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -78,5 +78,9 @@ export function Alert({
   children: ReactNode;
   tone?: "error" | "ok";
 }) {
-  return <div className={`alert ${tone === "ok" ? "alert-ok" : "alert-error"}`}>{children}</div>;
+  return (
+    <div className={`alert alert-enter ${tone === "ok" ? "alert-ok" : "alert-error"}`}>
+      {children}
+    </div>
+  );
 }

@@ -12,7 +12,7 @@ from uuid import UUID
 
 import httpx
 from openpyxl import load_workbook
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -260,57 +260,153 @@ def _mock_ocr_from_text(text: str) -> OcrInvoiceResponse:
     return OcrInvoiceResponse(provider="mock", lines=lines, raw_notes="Parsed locally")
 
 
-async def ocr_invoice(data: OcrInvoiceRequest) -> OcrInvoiceResponse:
-    text = (data.text or "").strip()
-    if not text and data.image_base64:
-        text = "image_uploaded"
-    if not settings.LLM_API_KEY or not settings.LLM_BASE_URL:
-        return _mock_ocr_from_text(text if text != "image_uploaded" else "")
-
-    prompt = (
-        "Extract purchase invoice lines as JSON array with keys: "
-        "name, qty, cost_price, barcode, expiry_date (YYYY-MM-DD or null). "
-        "Return ONLY JSON.\n\nInvoice text:\n"
-        + (text if text != "image_uploaded" else "(image provided; invent nothing — return [])")
-    )
-    payload = {
-        "model": settings.LLM_MODEL or "gemini-3.5-flash",
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    url = f"{settings.LLM_BASE_URL.rstrip('/')}/chat/completions"
-    try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {settings.LLM_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-        if resp.status_code >= 400:
-            return _mock_ocr_from_text(text)
-        content = resp.json()["choices"][0]["message"]["content"] or "[]"
-        match = re.search(r"\[.*\]", content, re.S)
-        raw_list = json.loads(match.group(0) if match else content)
-        lines = []
-        for item in raw_list:
-            expiry = item.get("expiry_date")
-            exp = date.fromisoformat(expiry) if expiry else None
-            lines.append(
-                OcrInvoiceLine(
-                    name=str(item.get("name") or "item"),
-                    qty=_parse_decimal(str(item.get("qty"))) if item.get("qty") is not None else None,
-                    cost_price=_parse_decimal(str(item.get("cost_price")))
-                    if item.get("cost_price") is not None
-                    else None,
-                    barcode=item.get("barcode"),
-                    expiry_date=exp,
+async def _match_ocr_lines(
+    session: AsyncSession, shop_id: UUID, lines: list[OcrInvoiceLine]
+) -> list[OcrInvoiceLine]:
+    """Attach catalog variant matches by barcode then fuzzy name."""
+    out: list[OcrInvoiceLine] = []
+    for line in lines:
+        matched_id = None
+        matched_label = None
+        match_kind = "none"
+        if line.barcode:
+            variant = await session.scalar(
+                select(ProductVariant)
+                .options(selectinload(ProductVariant.product))
+                .where(
+                    ProductVariant.shop_id == shop_id,
+                    ProductVariant.barcode == line.barcode.strip(),
+                    ProductVariant.is_active.is_(True),
                 )
+                .limit(1)
             )
-        return OcrInvoiceResponse(provider="openai_compatible", lines=lines or _mock_ocr_from_text(text).lines)
-    except Exception:
-        return _mock_ocr_from_text(text)
+            if variant is not None:
+                matched_id = variant.id
+                matched_label = f"{variant.product.name if variant.product else ''} · {variant.name}".strip(
+                    " ·"
+                )
+                match_kind = "barcode"
+        if matched_id is None and line.name:
+            pattern = f"%{line.name.strip()}%"
+            variant = await session.scalar(
+                select(ProductVariant)
+                .join(Product, Product.id == ProductVariant.product_id)
+                .options(selectinload(ProductVariant.product))
+                .where(
+                    ProductVariant.shop_id == shop_id,
+                    ProductVariant.is_active.is_(True),
+                    Product.is_active.is_(True),
+                    or_(
+                        Product.name.ilike(pattern),
+                        ProductVariant.name.ilike(pattern),
+                        ProductVariant.barcode.ilike(pattern),
+                    ),
+                )
+                .limit(1)
+            )
+            if variant is not None:
+                matched_id = variant.id
+                matched_label = f"{variant.product.name if variant.product else ''} · {variant.name}".strip(
+                    " ·"
+                )
+                match_kind = "name"
+        out.append(
+            line.model_copy(
+                update={
+                    "matched_variant_id": matched_id,
+                    "matched_label": matched_label,
+                    "match_kind": match_kind,
+                }
+            )
+        )
+    return out
+
+
+async def ocr_invoice(
+    data: OcrInvoiceRequest,
+    *,
+    session: AsyncSession | None = None,
+    shop_id: UUID | None = None,
+) -> OcrInvoiceResponse:
+    text = (data.text or "").strip()
+    image = (data.image_base64 or "").strip() or None
+
+    if not settings.LLM_API_KEY or not settings.LLM_BASE_URL:
+        result = _mock_ocr_from_text(text)
+    else:
+        prompt = (
+            "Extract purchase invoice lines as JSON array with keys: "
+            "name, qty, cost_price, barcode, expiry_date (YYYY-MM-DD or null). "
+            "Return ONLY JSON. Do not invent lines that are not visible."
+        )
+        if text:
+            prompt += f"\n\nInvoice text:\n{text}"
+        content: list[dict] | str
+        if image:
+            img = image if image.startswith("data:") else f"data:image/jpeg;base64,{image}"
+            content = [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": img}},
+            ]
+        else:
+            content = prompt
+        payload = {
+            "model": settings.LLM_MODEL or "gemini-2.0-flash",
+            "messages": [{"role": "user", "content": content}],
+        }
+        url = f"{settings.LLM_BASE_URL.rstrip('/')}/chat/completions"
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {settings.LLM_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+            if resp.status_code >= 400:
+                result = _mock_ocr_from_text(text)
+            else:
+                raw = resp.json()["choices"][0]["message"]["content"] or "[]"
+                match = re.search(r"\[.*\]", raw, re.S)
+                raw_list = json.loads(match.group(0) if match else raw)
+                lines = []
+                for item in raw_list:
+                    expiry = item.get("expiry_date")
+                    exp = date.fromisoformat(expiry) if expiry else None
+                    lines.append(
+                        OcrInvoiceLine(
+                            name=str(item.get("name") or "item"),
+                            qty=_parse_decimal(str(item.get("qty")))
+                            if item.get("qty") is not None
+                            else None,
+                            cost_price=_parse_decimal(str(item.get("cost_price")))
+                            if item.get("cost_price") is not None
+                            else None,
+                            barcode=item.get("barcode"),
+                            expiry_date=exp,
+                        )
+                    )
+                result = OcrInvoiceResponse(
+                    provider="openai_compatible",
+                    lines=lines or _mock_ocr_from_text(text).lines,
+                    raw_notes="llm_vision" if image else "llm_text",
+                )
+        except Exception:
+            result = _mock_ocr_from_text(text)
+
+    if session is not None and shop_id is not None and result.lines:
+        matched = await _match_ocr_lines(session, shop_id, result.lines)
+        matched_count = sum(1 for x in matched if x.matched_variant_id)
+        result = result.model_copy(
+            update={
+                "lines": matched,
+                "matched_count": matched_count,
+                "unmatched_count": len(matched) - matched_count,
+            }
+        )
+    return result
 
 
 def parse_csv_text(csv_text: str) -> list[CsvImportLine]:

@@ -15,6 +15,7 @@ export default function LogisticsPage() {
   const [plate, setPlate] = useState("");
   const [vanId, setVanId] = useState("");
   const [dest, setDest] = useState("");
+  const [saleBill, setSaleBill] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -93,20 +94,37 @@ export default function LogisticsPage() {
             value={dest}
             onChange={(e) => setDest(e.target.value)}
           />
+          <input
+            className="field"
+            placeholder={bn ? "বিল নং (ঐচ্ছিক)" : "Bill no (optional)"}
+            value={saleBill}
+            onChange={(e) => setSaleBill(e.target.value)}
+          />
           <button
             className="btn btn-ghost"
             type="button"
             disabled={!vanId || !dest.trim()}
             onClick={() => {
               setError("");
-              void api
-                .createDelivery({ van_id: vanId, destination: dest.trim() })
-                .then(() => {
-                  setDest("");
-                  setMsg(bn ? "ডেলিভারি তৈরি" : "Delivery created");
-                  return load();
-                })
-                .catch((e) => setError(e.message));
+              void (async () => {
+                let sale_id: string | null = null;
+                let customer_id: string | null = null;
+                if (saleBill.trim()) {
+                  const sale = await api.saleByBill(saleBill.trim());
+                  sale_id = sale.id;
+                  customer_id = sale.customer_id;
+                }
+                await api.createDelivery({
+                  van_id: vanId,
+                  destination: dest.trim(),
+                  sale_id,
+                  customer_id,
+                });
+                setDest("");
+                setSaleBill("");
+                setMsg(bn ? "ডেলিভারি তৈরি" : "Delivery created");
+                await load();
+              })().catch((e) => setError(e.message));
             }}
           >
             {bn ? "ডেলিভারি" : "Create delivery"}

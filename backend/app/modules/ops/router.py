@@ -112,6 +112,7 @@ async def import_csv_file(
 @router.post("/invoices/ocr", response_model=OcrInvoiceResponse)
 async def invoice_ocr(
     body: OcrInvoiceRequest,
-    _: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
+    session: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> OcrInvoiceResponse:
-    return await service.ocr_invoice(body)
+    return await service.ocr_invoice(body, session=session, shop_id=user.shop_id)

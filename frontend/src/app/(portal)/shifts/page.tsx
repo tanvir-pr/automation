@@ -224,6 +224,9 @@ export default function ShiftsPage() {
               <li>bKash: {money(summary.bkash_sales)}</li>
               <li>Nagad: {money(summary.nagad_sales)}</li>
               <li>
+                {bn ? "ব্যাংক" : "Bank"}: {money(summary.bank_sales || "0")}
+              </li>
+              <li>
                 {bn ? "বাকি" : "Credit"}: {money(summary.credit_sales)}
               </li>
               <li>
@@ -312,6 +315,10 @@ export default function ShiftsPage() {
             <li className="flex justify-between">
               <span>Nagad</span>
               <span className="tabular-nums">{money(summary.nagad_sales)}</span>
+            </li>
+            <li className="flex justify-between">
+              <span>{bn ? "ব্যাংক" : "Bank"}</span>
+              <span className="tabular-nums">{money(summary.bank_sales || "0")}</span>
             </li>
             <li className="flex justify-between">
               <span>{bn ? "বাকি" : "Credit"}</span>

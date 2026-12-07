@@ -1,9 +1,19 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.enums import BusinessType, ShopStatus, UserRole
+
+
+def _strong_password(v: str) -> str:
+    if len(v) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if not any(c.isalpha() for c in v):
+        raise ValueError("Password must include a letter")
+    if not any(c.isdigit() for c in v):
+        raise ValueError("Password must include a number")
+    return v
 
 
 class SignupShopRequest(BaseModel):
@@ -11,10 +21,15 @@ class SignupShopRequest(BaseModel):
     shop_slug: str | None = Field(default=None, min_length=2, max_length=80)
     owner_name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
     phone: str | None = Field(default=None, max_length=30)
     address: str | None = Field(default=None, max_length=500)
     business_type: BusinessType = BusinessType.grocery
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        return _strong_password(v)
 
 
 class BusinessTypeChangeApplyRequest(BaseModel):
@@ -61,7 +76,12 @@ class InviteResponse(BaseModel):
 class AcceptInviteRequest(BaseModel):
     token: str = Field(min_length=10, max_length=64)
     name: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        return _strong_password(v)
 
 
 class LoginRequest(BaseModel):

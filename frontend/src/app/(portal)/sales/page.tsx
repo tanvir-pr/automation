@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, money } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { api, money, todayISO } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import type { Sale } from "@/lib/types";
@@ -16,13 +16,32 @@ export default function SalesPage() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [notifying, setNotifying] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState(todayISO());
+  const [method, setMethod] = useState("");
+  const [q, setQ] = useState("");
+  const [offset, setOffset] = useState(0);
+  const limit = 50;
+
+  const loadSales = useCallback(async () => {
+    setError("");
+    try {
+      const rows = await api.sales(limit, {
+        offset,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+        method: method || undefined,
+        q: q.trim() || undefined,
+      });
+      setSales(rows);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("common.failed"));
+    }
+  }, [fromDate, toDate, method, q, offset, t]);
 
   useEffect(() => {
-    api
-      .sales(100)
-      .then(setSales)
-      .catch((err) => setError(err.message || t("common.failed")));
-  }, [t]);
+    void loadSales();
+  }, [loadSales]);
 
   function exportCsv() {
     const rows = [
@@ -128,7 +147,29 @@ export default function SalesPage() {
           </button>
         </form>
 
+        <div className="panel grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-5">
+          <input className="field" type="date" value={fromDate} onChange={(e) => { setOffset(0); setFromDate(e.target.value); }} />
+          <input className="field" type="date" value={toDate} onChange={(e) => { setOffset(0); setToDate(e.target.value); }} />
+          <select className="field" value={method} onChange={(e) => { setOffset(0); setMethod(e.target.value); }}>
+            <option value="">{bn ? "সব পেমেন্ট" : "All payments"}</option>
+            <option value="cash">Cash</option>
+            <option value="bkash">bKash</option>
+            <option value="nagad">Nagad</option>
+            <option value="credit">{bn ? "বাকি" : "Credit"}</option>
+          </select>
+          <input
+            className="field"
+            value={q}
+            onChange={(e) => { setOffset(0); setQ(e.target.value); }}
+            placeholder={bn ? "বিল সার্চ" : "Search bill"}
+          />
+          <button className="btn btn-ghost" type="button" onClick={() => void loadSales()}>
+            {bn ? "ফিল্টার" : "Filter"}
+          </button>
+        </div>
+
         {error ? <Alert>{error}</Alert> : null}
+        {msg ? <Alert tone="ok">{msg}</Alert> : null}
 
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="panel overflow-hidden">
@@ -169,6 +210,27 @@ export default function SalesPage() {
                   ) : null}
                 </tbody>
               </table>
+            </div>
+            <div className="flex gap-2 border-t border-[var(--line)] p-3">
+              <button
+                className="btn btn-ghost btn-sm"
+                type="button"
+                disabled={offset === 0}
+                onClick={() => setOffset((o) => Math.max(0, o - limit))}
+              >
+                {bn ? "আগের" : "Prev"}
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                type="button"
+                disabled={sales.length < limit}
+                onClick={() => setOffset((o) => o + limit)}
+              >
+                {bn ? "পরের" : "Next"}
+              </button>
+              <span className="self-center text-xs text-[var(--muted)]">
+                {bn ? `অফসেট ${offset}` : `offset ${offset}`}
+              </span>
             </div>
           </section>
 

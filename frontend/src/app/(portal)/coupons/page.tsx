@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, money } from "@/lib/api";
+import { api, money, todayISO } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import type { Coupon } from "@/lib/types";
@@ -14,6 +14,10 @@ export default function CouponsPage() {
   const [dtype, setDtype] = useState<"percent" | "fixed">("percent");
   const [value, setValue] = useState("10");
   const [minBill, setMinBill] = useState("0");
+  const [maxDiscount, setMaxDiscount] = useState("");
+  const [usageLimit, setUsageLimit] = useState("");
+  const [startsAt, setStartsAt] = useState(todayISO());
+  const [endsAt, setEndsAt] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -33,8 +37,15 @@ export default function CouponsPage() {
         discount_type: dtype,
         value,
         min_bill: minBill,
+        max_discount: maxDiscount.trim() || null,
+        usage_limit: usageLimit.trim() ? Number(usageLimit) : null,
+        starts_at: startsAt ? `${startsAt}T00:00:00Z` : null,
+        ends_at: endsAt ? `${endsAt}T23:59:59Z` : null,
       });
       setCode("");
+      setMaxDiscount("");
+      setUsageLimit("");
+      setEndsAt("");
       setMsg(bn ? "কুপন তৈরি" : "Coupon created");
       await load();
     } catch (e) {
@@ -57,12 +68,16 @@ export default function CouponsPage() {
     <div className="space-y-5">
       <PageHeader
         title={bn ? "কুপন" : "Coupons"}
-        subtitle={bn ? "POS-এ কোড দিয়ে ছাড়।" : "Discount codes at the till."}
+        subtitle={
+          bn
+            ? "ঈদ/পরীক্ষা অফার — মেয়াদ, ব্যবহার লিমিট ও ম্যাক্স ছাড়।"
+            : "Eid/exam promos — validity, usage limit, max discount."
+        }
       />
       {error ? <Alert>{error}</Alert> : null}
       {msg ? <Alert tone="ok">{msg}</Alert> : null}
 
-      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <input className="field" placeholder="EID10" value={code} onChange={(e) => setCode(e.target.value)} />
         <select className="field" value={dtype} onChange={(e) => setDtype(e.target.value as typeof dtype)}>
           <option value="percent">%</option>
@@ -70,8 +85,22 @@ export default function CouponsPage() {
         </select>
         <input className="field" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Value" />
         <input className="field" value={minBill} onChange={(e) => setMinBill(e.target.value)} placeholder="Min bill" />
-        <button className="btn btn-primary" type="button" disabled={!code.trim()} onClick={() => void create()}>
-          {bn ? "যোগ" : "Add"}
+        <input
+          className="field"
+          value={maxDiscount}
+          onChange={(e) => setMaxDiscount(e.target.value)}
+          placeholder={bn ? "ম্যাক্স ছাড় ৳" : "Max discount ৳"}
+        />
+        <input
+          className="field"
+          value={usageLimit}
+          onChange={(e) => setUsageLimit(e.target.value)}
+          placeholder={bn ? "ব্যবহার লিমিট" : "Usage limit"}
+        />
+        <input className="field" type="date" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
+        <input className="field" type="date" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+        <button className="btn btn-primary sm:col-span-2 lg:col-span-4" type="button" disabled={!code.trim()} onClick={() => void create()}>
+          {bn ? "কুপন যোগ" : "Add coupon"}
         </button>
       </section>
 
@@ -86,7 +115,8 @@ export default function CouponsPage() {
               <tr>
                 <th>Code</th>
                 <th>{bn ? "ছাড়" : "Off"}</th>
-                <th>{bn ? "মিন বিল" : "Min"}</th>
+                <th>{bn ? "মিন" : "Min"}</th>
+                <th>{bn ? "মেয়াদ" : "Valid"}</th>
                 <th>{bn ? "ব্যবহার" : "Used"}</th>
                 <th></th>
               </tr>
@@ -97,8 +127,14 @@ export default function CouponsPage() {
                   <td className="font-semibold">{c.code}</td>
                   <td>
                     {c.discount_type === "percent" ? `${c.value}%` : money(c.value)}
+                    {c.max_discount ? ` · max ${money(c.max_discount)}` : ""}
                   </td>
                   <td>{money(c.min_bill)}</td>
+                  <td className="text-xs text-[var(--muted)]">
+                    {c.starts_at ? new Date(c.starts_at).toLocaleDateString() : "—"}
+                    {" → "}
+                    {c.ends_at ? new Date(c.ends_at).toLocaleDateString() : "∞"}
+                  </td>
                   <td>
                     {c.used_count}
                     {c.usage_limit != null ? ` / ${c.usage_limit}` : ""}

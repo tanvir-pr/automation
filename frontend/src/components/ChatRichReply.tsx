@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 
 type ToolUsed = {
@@ -79,6 +80,7 @@ function extractJsonBlocks(text: string): { prose: string; blocks: unknown[] } {
 
 function toolTitle(name: string, bn: boolean): string {
   const map: Record<string, [string, string]> = {
+    today_briefing: ["Today briefing", "আজকের ব্রিফিং"],
     low_stock_list: ["Low stock", "লো স্টক"],
     check_stock: ["Stock", "স্টক"],
     expiring_items: ["Expiring soon", "মেয়াদ শেষ হচ্ছে"],
@@ -87,6 +89,10 @@ function toolTitle(name: string, bn: boolean): string {
     search_policy: ["Store rules", "দোকানের নিয়ম"],
     seasonal_top_products: ["Seasonal top", "মৌসুমি টপ"],
     reorder_suggestion: ["Reorder ideas", "অর্ডার সাজেশন"],
+    expense_summary: ["Expenses", "খরচ"],
+    supplier_due: ["Supplier dues", "সাপ্লায়ার বকেয়া"],
+    staff_performance: ["Staff sales", "স্টাফ বিক্রি"],
+    draft_customer_message: ["Message draft", "মেসেজ খসড়া"],
   };
   const pair = map[name];
   if (!pair) return name.replace(/_/g, " ");
@@ -96,8 +102,27 @@ function toolTitle(name: string, bn: boolean): string {
 function asRows(data: unknown): Record<string, unknown>[] {
   if (!data || typeof data !== "object") return [];
   const obj = data as Record<string, unknown>;
-  for (const key of ["items", "matches", "suggestions", "rows", "results", "customers", "hits"]) {
-    if (Array.isArray(obj[key])) return obj[key] as Record<string, unknown>[];
+  for (const key of [
+    "items",
+    "matches",
+    "suggestions",
+    "rows",
+    "results",
+    "customers",
+    "hits",
+    "suppliers",
+    "staff",
+    "low_stock_sample",
+    "expiring_sample",
+    "suggested_actions",
+    "by_category",
+  ]) {
+    if (Array.isArray(obj[key])) {
+      if (key === "suggested_actions") {
+        return (obj[key] as string[]).map((a) => ({ action: a }));
+      }
+      return obj[key] as Record<string, unknown>[];
+    }
   }
   if (Array.isArray(data)) return data as Record<string, unknown>[];
   return [];
@@ -158,6 +183,61 @@ function docLabel(name: unknown, bn: boolean): string {
   const hit = map[key] || map[raw];
   if (hit) return bn ? hit[1] : hit[0];
   return raw.replace(/^\d+_/, "").replace(/_/g, " ");
+}
+
+function MessageDraftCard({ data, bn }: { data: Record<string, unknown>; bn: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const body = String(data.body || "").trim();
+  const phone = data.phone ? String(data.phone) : "";
+  const name = String(data.customer_name || (bn ? "কাস্টমার" : "Customer"));
+  const subject = String(data.subject || "");
+
+  async function copy() {
+    if (!body) return;
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return (
+    <div className="chat-data-card overflow-hidden">
+      <div className="border-b border-[var(--line)] px-3 py-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+          {bn ? "মেসেজ খসড়া" : "Message draft"}
+        </p>
+        <p className="text-sm font-semibold">
+          {name}
+          {phone ? ` · ${phone}` : ""}
+        </p>
+        {subject ? <p className="text-xs text-[var(--muted)]">{subject}</p> : null}
+      </div>
+      <div className="space-y-3 p-3">
+        <p className="whitespace-pre-wrap rounded-[10px] bg-[var(--surface-2)] p-3 text-sm leading-relaxed">
+          {body || (bn ? "খসড়া খালি" : "Empty draft")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void copy()}>
+            {copied ? (bn ? "কপি হয়েছে" : "Copied") : bn ? "কপি করুন" : "Copy text"}
+          </button>
+          <Link href="/customers" className="btn btn-ghost btn-sm">
+            {bn ? "কাস্টমার থেকে SMS →" : "Send from Customers →"}
+          </Link>
+          <Link href="/ops" className="btn btn-ghost btn-sm">
+            {bn ? "Ops / অফার →" : "Ops / offers →"}
+          </Link>
+        </div>
+        <p className="text-[0.7rem] text-[var(--muted)]">
+          {bn
+            ? "AI শুধু খসড়া বানায় — আসল SMS Customers বা Ops থেকে যায়।"
+            : "AI only drafts — send real SMS from Customers or Ops."}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function PolicyCard({
@@ -340,6 +420,17 @@ function DataCard({
     );
   }
 
+  if (
+    toolName === "draft_customer_message" ||
+    (data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      typeof (data as Record<string, unknown>).body === "string" &&
+      Array.isArray((data as Record<string, unknown>).channels))
+  ) {
+    return <MessageDraftCard data={(data || {}) as Record<string, unknown>} bn={bn} />;
+  }
+
   // Empty stock search — friendly empty, not "Count 0 / query ..."
   if (toolName === "check_stock" && data && typeof data === "object") {
     const obj = data as Record<string, unknown>;
@@ -499,6 +590,27 @@ export function ChatRichReply({
     return { prose: cleanProse, cards };
   }, [content, tools, bn]);
 
+  const actionLinks = useMemo(() => {
+    const names = new Set((tools || []).map((t) => t.name));
+    const links: { href: string; bn: string; en: string }[] = [];
+    if (names.has("today_briefing") || names.has("low_stock_list") || names.has("expiring_items")) {
+      links.push({ href: "/automation", bn: "দোকান অ্যালার্ট →", en: "Shop alerts →" });
+    }
+    if (names.has("reorder_suggestion") || names.has("today_briefing")) {
+      links.push({ href: "/purchases", bn: "কেনা / OCR →", en: "Purchases / OCR →" });
+    }
+    if (names.has("customer_due") || names.has("draft_customer_message")) {
+      links.push({ href: "/customers", bn: "কাস্টমার / SMS →", en: "Customers / SMS →" });
+    }
+    if (names.has("expense_summary")) {
+      links.push({ href: "/costs", bn: "খরচ →", en: "Costs →" });
+    }
+    if (names.has("supplier_due")) {
+      links.push({ href: "/suppliers", bn: "সাপ্লায়ার →", en: "Suppliers →" });
+    }
+    return links;
+  }, [tools]);
+
   return (
     <div className="space-y-2.5">
       {rendered.prose ? (
@@ -514,6 +626,15 @@ export function ChatRichReply({
           userQuery={userQuery}
         />
       ))}
+      {actionLinks.length ? (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {actionLinks.map((l) => (
+            <Link key={l.href} href={l.href} className="filter-chip text-xs">
+              {bn ? l.bn : l.en}
+            </Link>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

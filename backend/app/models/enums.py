@@ -25,6 +25,7 @@ class BusinessType(str, enum.Enum):
     hardware = "hardware"
     fcommerce = "fcommerce"
     agro = "agro"
+    stationery = "stationery"
 
 
 class UsageKind(str, enum.Enum):
@@ -60,13 +61,22 @@ class PaymentType(str, enum.Enum):
     sale = "sale"
     customer_collection = "customer_collection"
     supplier_payment = "supplier_payment"
+    opening_balance = "opening_balance"
 
 
 class PaymentMethod(str, enum.Enum):
     cash = "cash"
     bkash = "bkash"
     nagad = "nagad"
+    bank = "bank"
     credit = "credit"
+
+
+class MoneyAccountKind(str, enum.Enum):
+    cash = "cash"
+    bkash = "bkash"
+    nagad = "nagad"
+    bank = "bank"
 
 
 class DeliveryStatus(str, enum.Enum):

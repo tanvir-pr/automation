@@ -11,7 +11,7 @@ from app.integrations.payments.sslcommerz import validate_payment
 from app.models.enums import UserRole
 from app.models.shop import Shop
 from app.models.user import User
-from app.modules.auth.deps import get_current_user, require_roles
+from app.modules.auth.deps import require_roles
 from app.modules.billing import service
 from app.modules.billing.cron import run_billing_cycle
 from app.modules.billing.schemas import (
@@ -39,7 +39,7 @@ async def plans(session: Annotated[AsyncSession, Depends(get_db)]) -> list[PlanR
 @router.get("/overview", response_model=BillingOverview)
 async def overview(
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
 ) -> BillingOverview:
     shop = await _shop(session, user)
@@ -49,7 +49,7 @@ async def overview(
 @router.get("/invoices", response_model=list[InvoiceResponse])
 async def invoices(
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> list[InvoiceResponse]:
     return await service.list_invoices(session, user.shop_id)
 
@@ -58,7 +58,7 @@ async def invoices(
 async def invoice_detail(
     invoice_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles(UserRole.admin, UserRole.manager))],
 ) -> InvoiceResponse:
     return await service.get_invoice(session, user.shop_id, invoice_id)
 
@@ -113,12 +113,15 @@ async def sslcommerz_ipn(
     status = (data.get("status") or "").upper()
     tran_id = data.get("tran_id")
     val_id = data.get("val_id")
-    if status not in {"VALID", "VALIDATED"} or not tran_id:
+    if status not in {"VALID", "VALIDATED"} or not tran_id or not val_id:
         return {"status": "ignored"}
-    if val_id:
-        checked = await validate_payment(val_id=val_id)
-        if (checked.get("status") or "").upper() not in {"VALID", "VALIDATED"}:
-            return {"status": "invalid"}
+    checked = await validate_payment(val_id=val_id)
+    checked_status = (checked.get("status") or "").upper()
+    if checked_status not in {"VALID", "VALIDATED"}:
+        return {"status": "invalid"}
+    checked_tran = str(checked.get("tran_id") or "")
+    if checked_tran and checked_tran != tran_id:
+        return {"status": "mismatch"}
     await service.mark_order_paid(session, tran_id=tran_id, raw=data)
     return {"status": "ok"}
 

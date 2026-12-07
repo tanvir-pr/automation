@@ -6,7 +6,7 @@ import { api, money } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { SectionTip } from "@/components/SectionTip";
 import { EmptyState } from "@/components/ui";
-import type { Product, Variant } from "@/lib/types";
+import type { Product, StockCount, Variant } from "@/lib/types";
 
 type CountRow = { variant: Variant; productName: string; system: number; counted: string };
 type BatchRow = {
@@ -33,6 +33,7 @@ export default function StockPage() {
   const [drillLabel, setDrillLabel] = useState("");
   const [drillBatches, setDrillBatches] = useState<BatchRow[]>([]);
   const [drillStock, setDrillStock] = useState("");
+  const [history, setHistory] = useState<StockCount[]>([]);
 
   async function loadRows() {
     const data = await api.products(undefined, undefined, undefined, 500);
@@ -49,6 +50,11 @@ export default function StockPage() {
     });
     setRows(next);
     if (!damageId && next[0]) setDamageId(next[0].variant.id);
+    try {
+      setHistory(await api.stockCounts());
+    } catch {
+      /* optional */
+    }
   }
 
   useEffect(() => {
@@ -294,6 +300,33 @@ export default function StockPage() {
       </button>
       {message ? <p className="text-[var(--teal)]">{message}</p> : null}
       {error ? <p className="text-[var(--coral)]">{error}</p> : null}
+
+      {history.length ? (
+        <section className="panel overflow-hidden">
+          <div className="border-b border-[var(--line)] px-4 py-3">
+            <h2 className="text-sm font-semibold">
+              {bn ? "কাউন্ট হিস্ট্রি" : "Count history"}
+            </h2>
+          </div>
+          <ul className="max-h-56 divide-y divide-[var(--line)] overflow-auto text-sm">
+            {history.slice(0, 20).map((h) => {
+              const diffs = h.lines.filter((l) => Number(l.difference) !== 0).length;
+              return (
+                <li key={h.id} className="flex items-center justify-between gap-2 px-4 py-2">
+                  <span>
+                    {new Date(h.created_at).toLocaleString()}
+                    {h.note ? ` · ${h.note}` : ""}
+                  </span>
+                  <span className="tabular-nums text-[var(--muted)]">
+                    {h.lines.length} {bn ? "লাইন" : "lines"}
+                    {diffs ? ` · ${diffs} ${bn ? "ফারাক" : "diff"}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

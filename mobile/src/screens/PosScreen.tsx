@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
   Modal,
   Platform,
@@ -12,14 +13,15 @@ import {
   View,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, ApiError, deviceId, money } from "../api";
 import { enqueueOfflineSale, flushOfflineQueue, getOfflineQueue } from "../offline";
 import { storageGet, storageSet } from "../storage";
-import type { Product, Sale, Shift, Variant } from "../types";
-import { colors, radius, shadow, space } from "../theme";
+import type { Customer, Product, Shift, Variant } from "../types";
+import { colors, glassStyle, radius, shadow, space, tabReserve, type } from "../theme";
 import { useAuth } from "../auth";
-import { Chip, Msg } from "../ui";
+import { Atmosphere, Msg } from "../ui";
 
 type CartLine = {
   variant: Variant;
@@ -30,12 +32,16 @@ type CartLine = {
   editingPrice: boolean;
 };
 
-type PayMethod = "cash" | "bkash" | "nagad" | "credit";
+type PayMethod = "cash" | "bkash" | "nagad" | "bank" | "credit";
+type SheetStep = "items" | "pay";
+
+const MIN_REDEEM = 100;
 
 const PAY_LABEL: Record<PayMethod, string> = {
   cash: "Cash",
   bkash: "bKash",
   nagad: "Nagad",
+  bank: "Bank",
   credit: "Due",
 };
 
@@ -78,19 +84,32 @@ export function PosScreen() {
   const [payCash, setPayCash] = useState("");
   const [payBkash, setPayBkash] = useState("");
   const [payNagad, setPayNagad] = useState("");
+  const [payBank, setPayBank] = useState("");
   const [payCredit, setPayCredit] = useState("");
   const [txnId, setTxnId] = useState("");
   const [openShift, setOpenShift] = useState<Shift | null>(null);
   const [held, setHeld] = useState<HeldBill[]>([]);
-  const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [lastLines, setLastLines] = useState<CartLine[]>([]);
+  const [success, setSuccess] = useState<{ bill: string; total: string; offline?: boolean } | null>(
+    null,
+  );
+  const successScale = useRef(new Animated.Value(0.72)).current;
   const [queued, setQueued] = useState(0);
+  const [phone, setPhone] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [matched, setMatched] = useState<Customer | null>(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponOff, setCouponOff] = useState(0);
+  const [sheetStep, setSheetStep] = useState<SheetStep>("items");
+  const [billDiscount, setBillDiscount] = useState("");
+  const [invoiceEmail, setInvoiceEmail] = useState("");
+  const [redeemPoints, setRedeemPoints] = useState(0);
 
   const search = useCallback(async (term = q, cat = category) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.products(term.trim() || undefined, cat || undefined);
+      const data = await api.products(term.trim() || undefined, undefined, cat || undefined);
       setItems(data.items);
       return data.items;
     } catch (e) {
@@ -106,7 +125,6 @@ export function PosScreen() {
       .productCategories()
       .then((r) => setCategories(r.categories || []))
       .catch(() => undefined);
-    void search("", "");
     void api.myOpenShift().then(setOpenShift).catch(() => setOpenShift(null));
     void storageGet(HOLD_KEY).then((raw) => {
       if (raw) {
@@ -117,7 +135,7 @@ export function PosScreen() {
         }
       }
     });
-    void getOfflineQueue().then((q) => setQueued(q.length));
+    void getOfflineQueue().then((queue) => setQueued(queue.length));
     void flushOfflineQueue()
       .then((r) => {
         if (r.synced) setMsg(`অফলাইন সিঙ্ক ${r.synced}`);
@@ -128,12 +146,32 @@ export function PosScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      void search(q, category);
+    }, [search, q, category]),
+  );
+
+  useEffect(() => {
+    if (!success) return;
+    successScale.setValue(0.72);
+    Animated.spring(successScale, {
+      toValue: 1,
+      friction: 6,
+      tension: 140,
+      useNativeDriver: true,
+    }).start();
+    const t = setTimeout(() => setSuccess(null), 1800);
+    return () => clearTimeout(t);
+  }, [success, successScale]);
+
   function pickCategory(cat: string) {
     setCategory(cat);
     void search(q, cat);
   }
 
   function addVariant(productName: string, variant: Variant) {
+    setSheetStep("items");
     setCart((prev) => {
       const existing = prev.find((l) => l.variant.id === variant.id);
       if (existing) {
@@ -173,9 +211,11 @@ export function PosScreen() {
   function bumpQty(variantId: string, delta: number) {
     setCart((prev) =>
       prev
-        .map((l) =>
-          l.variant.id === variantId ? { ...l, qty: Math.max(0, l.qty + delta) } : l,
-        )
+        .map((l) => {
+          if (l.variant.id !== variantId) return l;
+          const next = Math.round((l.qty + delta) * 100) / 100;
+          return { ...l, qty: Math.max(0, next) };
+        })
         .filter((l) => l.qty > 0),
     );
   }
@@ -187,27 +227,25 @@ export function PosScreen() {
     );
   }
 
-  function resetSellPrice(line: CartLine) {
-    setCart((prev) =>
-      prev.map((l) =>
-        l.variant.id === line.variant.id
-          ? {
-              ...l,
-              sellPriceText: String(listUnit(l.variant, l.useDealer)),
-              editingPrice: false,
-            }
-          : l,
-      ),
-    );
-  }
-
   function removeLine(variantId: string) {
-    setCart((prev) => prev.filter((l) => l.variant.id !== variantId));
+    setCart((prev) => {
+      const next = prev.filter((l) => l.variant.id !== variantId);
+      if (!next.length) setSheetStep("items");
+      return next;
+    });
   }
 
-  const total = cart.reduce((sum, l) => sum + sellUnit(l) * l.qty, 0);
+  const subtotal = cart.reduce((sum, l) => sum + sellUnit(l) * l.qty, 0);
+  const afterBillDiscount = Math.max(0, subtotal - Number(billDiscount || 0) - couponOff);
+  const pointsDiscount = redeemPoints > 0 ? redeemPoints : 0;
+  const total = Math.max(0, afterBillDiscount - pointsDiscount);
+  const canRedeem = Boolean(matched && (matched.loyalty_points || 0) >= MIN_REDEEM);
   const splitSum =
-    Number(payCash || 0) + Number(payBkash || 0) + Number(payNagad || 0) + Number(payCredit || 0);
+    Number(payCash || 0) +
+    Number(payBkash || 0) +
+    Number(payNagad || 0) +
+    Number(payBank || 0) +
+    Number(payCredit || 0);
   const splitRemaining = Math.round((total - splitSum) * 100) / 100;
 
   function buildPayments() {
@@ -237,6 +275,12 @@ export function PosScreen() {
         amount: Number(payNagad).toFixed(2),
         txn_id: txnId || `NG-${Date.now()}`,
       });
+    if (Number(payBank || 0) > 0)
+      parts.push({
+        method: "bank",
+        amount: Number(payBank).toFixed(2),
+        txn_id: txnId || `BN-${Date.now()}`,
+      });
     if (Number(payCredit || 0) > 0)
       parts.push({ method: "credit", amount: Number(payCredit).toFixed(2) });
     return parts;
@@ -257,6 +301,7 @@ export function PosScreen() {
     };
     await persistHeld([bill, ...held].slice(0, 15));
     setCart([]);
+    setSheetStep("items");
     setMsg(`হোল্ড: ${bill.name}`);
   }
 
@@ -298,6 +343,37 @@ export function PosScreen() {
     setScannerOpen(true);
   }
 
+  async function lookupPhone(value: string) {
+    setPhone(value);
+    if (value.trim().length < 8) {
+      setMatched(null);
+      return;
+    }
+    try {
+      const c = await api.lookupCustomer(value.trim());
+      setMatched(c);
+      if (c) setCustomerName(c.name);
+    } catch {
+      setMatched(null);
+    }
+  }
+
+  async function applyCoupon() {
+    const code = couponCode.trim();
+    if (!code) {
+      setCouponOff(0);
+      return;
+    }
+    try {
+      const p = await api.previewCoupon(code, Math.max(0, subtotal - Number(billDiscount || 0)));
+      setCouponOff(Number(p.discount));
+      setMsg(`কুপন ${p.code}: −${money(p.discount)}`);
+    } catch (e) {
+      setCouponOff(0);
+      setError(e instanceof ApiError ? e.message : "Coupon failed");
+    }
+  }
+
   async function checkout() {
     if (!cart.length) return;
     for (const l of cart) {
@@ -316,6 +392,26 @@ export function PosScreen() {
       setError(`পেমেন্ট ${money(paid)} ≠ বিল ${money(total)}`);
       return;
     }
+    let customerId = matched?.id || null;
+    const wantsCredit = payments.some((p) => p.method === "credit");
+    if (wantsCredit && !customerId && phone.trim()) {
+      try {
+        const created = await api.createCustomer({
+          name: customerName.trim() || `Customer ${phone.trim()}`,
+          phone: phone.trim(),
+          email: `${phone.replace(/\D/g, "") || "customer"}@customer.local`,
+        });
+        customerId = created.id;
+        setMatched(created);
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "কাস্টমার তৈরি ব্যর্থ");
+        return;
+      }
+    }
+    if (wantsCredit && !customerId && !phone.trim()) {
+      setError("বাকির জন্য মোবাইল দিন");
+      return;
+    }
     const payload = {
       items: cart.map((l) => ({
         variant_id: l.variant.id,
@@ -324,7 +420,13 @@ export function PosScreen() {
         use_dealer_price: l.useDealer,
         discount: "0",
       })),
-      discount: "0",
+      discount: String(Number(billDiscount || 0)),
+      customer_id: customerId,
+      customer_name: customerName.trim() || null,
+      invoice_phone: phone.trim() || null,
+      invoice_email: invoiceEmail.trim() || null,
+      points_to_redeem: redeemPoints || 0,
+      coupon_code: couponCode.trim() || null,
       device_id: deviceId(),
       shift_id: openShift?.id || null,
       payments,
@@ -335,15 +437,23 @@ export function PosScreen() {
     const snapshot = [...cart];
     try {
       const sale = await api.createSale(payload);
-      setLastSale(sale);
       setLastLines(snapshot);
-      setMsg(`সেল OK · ${sale.bill_no} · ${money(sale.total)}`);
+      setSuccess({ bill: sale.bill_no, total: money(sale.total) });
       setCart([]);
       setPayCash("");
       setPayBkash("");
       setPayNagad("");
       setPayCredit("");
       setTxnId("");
+      setCouponCode("");
+      setCouponOff(0);
+      setPhone("");
+      setCustomerName("");
+      setMatched(null);
+      setInvoiceEmail("");
+      setBillDiscount("");
+      setRedeemPoints(0);
+      setSheetStep("items");
     } catch (e) {
       const network =
         e instanceof ApiError && (e.status === 0 || e.status >= 500);
@@ -352,8 +462,13 @@ export function PosScreen() {
         const qn = await getOfflineQueue();
         setQueued(qn.length);
         setLastLines(snapshot);
-        setMsg(`অফলাইন কিউ · ${qn.length} pending`);
+        setSuccess({
+          bill: "অফলাইন",
+          total: money(total),
+          offline: true,
+        });
         setCart([]);
+        setSheetStep("items");
       } else {
         setError(e instanceof ApiError ? e.message : "Checkout failed");
       }
@@ -363,18 +478,20 @@ export function PosScreen() {
   }
 
   const catalog = items.flatMap((p) =>
-    p.variants.filter((v) => v.is_active).map((v) => ({ product: p, variant: v })),
+    p.variants
+      .filter((v) => v.is_active !== false)
+      .map((v) => ({ product: p, variant: v })),
   );
 
   return (
-    <View style={[styles.root, { paddingTop: Math.max(insets.top, 12) }]}>
+    <View style={[styles.root, { paddingTop: Math.max(insets.top, 8), paddingBottom: tabReserve - 8 }]}>
+      <Atmosphere />
       <View style={styles.top}>
-        <View>
-          <Text style={styles.kicker}>Quick sell</Text>
-          <Text style={styles.title}>{shopName || "POS"}</Text>
-          <Text style={styles.shiftHint}>
-            {openShift ? "শিফট খোলা" : "শিফট নেই · Shifts থেকে খুলুন"}
+        <View style={{ flex: 1 }}>
+          <Text style={type.headline} numberOfLines={1}>
+            {shopName || "Sell"}
           </Text>
+          <Text style={type.caption}>{openShift ? "শিফট খোলা" : "শিফট নেই"}</Text>
         </View>
         <Pressable
           style={[styles.modePill, dealer ? styles.modePillOn : null]}
@@ -389,7 +506,7 @@ export function PosScreen() {
       <View style={styles.searchRow}>
         <TextInput
           style={styles.search}
-          placeholder="পণ্য / বারকোড — Go এ স্ক্যান"
+          placeholder="খুঁজুন / বারকোড"
           placeholderTextColor={colors.muted}
           value={q}
           onChangeText={setQ}
@@ -425,12 +542,23 @@ export function PosScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        style={styles.chipsScroll}
+        style={styles.catScroll}
+        contentContainerStyle={styles.catRow}
       >
-        <Chip label="All" active={!category} onPress={() => pickCategory("")} />
+        <Pressable
+          onPress={() => pickCategory("")}
+          style={[styles.catChip, !category ? styles.catChipOn : null]}
+        >
+          <Text style={[styles.catChipText, !category ? styles.catChipTextOn : null]}>All</Text>
+        </Pressable>
         {categories.map((c) => (
-          <Chip key={c} label={c} active={category === c} onPress={() => pickCategory(c)} />
+          <Pressable
+            key={c}
+            onPress={() => pickCategory(c)}
+            style={[styles.catChip, category === c ? styles.catChipOn : null]}
+          >
+            <Text style={[styles.catChipText, category === c ? styles.catChipTextOn : null]}>{c}</Text>
+          </Pressable>
         ))}
       </ScrollView>
 
@@ -447,6 +575,7 @@ export function PosScreen() {
       <Msg text={error} />
       <Msg text={msg} tone="ok" />
 
+      <View style={styles.gridWrap}>
       <FlatList
         style={{ flex: 1 }}
         data={catalog}
@@ -464,192 +593,339 @@ export function PosScreen() {
           const price = dealer ? item.variant.dealer_price : item.variant.retail_price;
           const low =
             Number(item.variant.current_stock) <= Number(item.variant.low_stock_threshold);
+          const inCart = cart.find((l) => l.variant.id === item.variant.id);
           return (
             <Pressable
               style={({ pressed }) => [
                 styles.productCard,
                 low ? { borderColor: colors.danger } : null,
+                inCart ? styles.productCardInCart : null,
                 pressed ? { opacity: 0.92 } : null,
               ]}
               onPress={() => addVariant(item.product.name, item.variant)}
             >
-              <Text style={styles.productName} numberOfLines={2}>
-                {item.product.name}
-              </Text>
-              <Text style={styles.productMeta} numberOfLines={1}>
-                {item.product.category || "General"} · {item.variant.current_stock}
-              </Text>
-              <View style={[styles.priceTag, { marginTop: "auto" }]}>
-                <Text style={styles.priceTagText}>{money(price)}</Text>
+              <View style={styles.productTop}>
+                <Text style={styles.productName} numberOfLines={2}>
+                  {item.product.name}
+                </Text>
+                <View style={[styles.addBadge, inCart ? styles.addBadgeOn : null]}>
+                  <Text style={styles.addBadgeText}>{inCart ? inCart.qty : "+"}</Text>
+                </View>
               </View>
+              <Text style={styles.productMeta} numberOfLines={1}>
+                {item.product.category || "General"}
+              </Text>
+              <Text style={styles.priceTagText}>{money(price)}</Text>
             </Pressable>
           );
         }}
       />
+      </View>
 
-      <View style={[styles.cartSheet, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <View style={styles.cartHead}>
-          <Text style={styles.cartTitle}>Cart · {cart.length}</Text>
-          <Pressable onPress={() => void holdBill()} disabled={!cart.length}>
-            <Text style={[styles.holdLink, !cart.length ? { opacity: 0.4 } : null]}>Hold</Text>
-          </Pressable>
-          <Text style={styles.cartTotal}>{money(total)}</Text>
-        </View>
-
-        <ScrollView style={{ maxHeight: 180 }} keyboardShouldPersistTaps="handled">
-          {cart.length === 0 ? (
-            <Text style={styles.cartEmpty}>পণ্য ট্যাপ করে কার্টে যোগ করো</Text>
-          ) : (
-            cart.map((l) => {
-              const list = listUnit(l.variant, l.useDealer);
-              const sell = sellUnit(l);
-              const edited = Math.abs(sell - list) > 0.001;
-              const showEditor = l.editingPrice || edited;
-              return (
-                <View key={l.variant.id} style={styles.cartRow}>
-                  <View style={styles.cartRowTop}>
-                    <Text style={styles.cartName} numberOfLines={1}>
+      <View style={[styles.cartDock, { paddingBottom: 10 }]}>
+        {cart.length === 0 ? (
+          <Text style={styles.cartEmpty}>পণ্য ট্যাপ করুন — কার্টে যোগ হবে</Text>
+        ) : (
+          <>
+            <ScrollView style={styles.cartLines} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+              {cart.map((l) => {
+                const sell = sellUnit(l);
+                return (
+                  <View key={l.variant.id} style={styles.compactLine}>
+                    <Text style={styles.compactName} numberOfLines={1}>
                       {l.productName}
                     </Text>
+                    <Pressable style={styles.qtyBtn} onPress={() => bumpQty(l.variant.id, -0.5)}>
+                      <Text style={styles.qtyBtnText}>−</Text>
+                    </Pressable>
+                    <Text style={styles.qtyVal}>{l.qty}</Text>
+                    <Pressable style={styles.qtyBtn} onPress={() => bumpQty(l.variant.id, 0.5)}>
+                      <Text style={styles.qtyBtnText}>+</Text>
+                    </Pressable>
+                    <Text style={styles.lineSum}>{money(sell * l.qty)}</Text>
                     <Pressable onPress={() => removeLine(l.variant.id)}>
                       <Text style={styles.remove}>✕</Text>
                     </Pressable>
                   </View>
-                  <View style={styles.qtyRow}>
-                    <Pressable style={styles.qtyBtn} onPress={() => bumpQty(l.variant.id, -1)}>
-                      <Text style={styles.qtyBtnText}>−</Text>
-                    </Pressable>
-                    <Text style={styles.qtyVal}>{l.qty}</Text>
-                    <Pressable style={styles.qtyBtn} onPress={() => bumpQty(l.variant.id, 1)}>
-                      <Text style={styles.qtyBtnText}>+</Text>
-                    </Pressable>
-                    <Text style={styles.linePrice}>
-                      {money(sell)}
-                      {edited ? " *" : ""}
-                    </Text>
-                    <Text style={styles.lineSum}>{money(sell * l.qty)}</Text>
-                  </View>
-                  {!showEditor ? (
-                    <Pressable
-                      onPress={() =>
-                        setCart((prev) =>
-                          prev.map((x) =>
-                            x.variant.id === l.variant.id ? { ...x, editingPrice: true } : x,
-                          ),
-                        )
-                      }
-                    >
-                      <Text style={styles.editLink}>দাম এডিট</Text>
-                    </Pressable>
-                  ) : (
-                    <View style={styles.editBox}>
-                      <Text style={styles.editHint}>সাধারণ: {money(list)}</Text>
-                      <View style={styles.editRow}>
-                        <Text style={styles.editLabel}>বিক্রি ৳</Text>
-                        <TextInput
-                          style={styles.priceInput}
-                          keyboardType="decimal-pad"
-                          value={l.sellPriceText}
-                          onChangeText={(v) => setSellPrice(l.variant.id, v)}
-                          selectTextOnFocus
-                        />
-                        <Pressable onPress={() => resetSellPrice(l)}>
-                          <Text style={styles.reset}>রিসেট</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  )}
-                </View>
-              );
-            })
-          )}
+                );
+              })}
+            </ScrollView>
+            <View style={styles.dockRow}>
+              <Pressable onPress={() => void holdBill()}>
+                <Text style={styles.holdLink}>Hold</Text>
+              </Pressable>
+              <Pressable style={styles.checkoutDock} onPress={() => setSheetStep("pay")}>
+                <Text style={styles.checkoutText}>
+                  পে · {cart.length} আইটেম · {money(subtotal)}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </View>
 
-          <View style={styles.payBlock}>
-            <Pressable onPress={() => setSplitPay((s) => !s)}>
-              <Text style={styles.editLink}>{splitPay ? "✓ স্প্লিট পে" : "স্প্লিট পে (ক্যাশ+বিকাশ+বাকি)"}</Text>
+      <Modal
+        visible={sheetStep === "pay" && cart.length > 0}
+        animationType="slide"
+        onRequestClose={() => setSheetStep("items")}
+      >
+        <View style={[styles.payModal, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={styles.cartHead}>
+            <Pressable onPress={() => setSheetStep("items")} hitSlop={8}>
+              <Text style={styles.holdLink}>পণ্য</Text>
             </Pressable>
-            {!splitPay ? (
-              <View style={styles.payRow}>
-                {(["cash", "bkash", "nagad", "credit"] as const).map((m) => (
-                  <Pressable
-                    key={m}
-                    style={[styles.payChip, method === m ? styles.payChipOn : null]}
-                    onPress={() => setMethod(m)}
-                  >
-                    <Text style={[styles.payChipText, method === m ? styles.payChipTextOn : null]}>
-                      {PAY_LABEL[m]}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <View style={{ gap: 6 }}>
-                <Text style={styles.editHint}>বাকি: {money(splitRemaining)}</Text>
-                {(
-                  [
-                    ["cash", payCash, setPayCash],
-                    ["bkash", payBkash, setPayBkash],
-                    ["nagad", payNagad, setPayNagad],
-                    ["credit", payCredit, setPayCredit],
-                  ] as const
-                ).map(([key, val, setVal]) => (
-                  <View key={key} style={styles.editRow}>
-                    <Text style={styles.editLabel}>{key}</Text>
+            <Text style={styles.cartTitle}>চেকআউট</Text>
+            <Text style={styles.cartTotal}>{money(total)}</Text>
+          </View>
+          <ScrollView
+            style={{ flex: 1 }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 28 }}
+          >
+            <Msg text={error} />
+            <Msg text={msg} tone="ok" />
+
+            <Text style={styles.sec}>বিল</Text>
+            <View style={styles.group}>
+              {cart.map((l, idx) => (
+                <View key={l.variant.id}>
+                  {idx ? <View style={styles.hair} /> : null}
+                  <View style={styles.formRow}>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={styles.formTitle} numberOfLines={1}>
+                        {l.productName}
+                      </Text>
+                      <Text style={styles.formHint}>
+                        × {l.qty} · লিস্ট {money(listUnit(l.variant, l.useDealer))}
+                      </Text>
+                    </View>
                     <TextInput
-                      style={styles.priceInput}
+                      style={styles.inlineAmt}
                       keyboardType="decimal-pad"
-                      value={val}
-                      onChangeText={setVal}
-                      placeholder="0"
-                      placeholderTextColor={colors.muted}
+                      value={l.sellPriceText}
+                      onChangeText={(v) => setSellPrice(l.variant.id, v)}
+                      selectTextOnFocus
                     />
                   </View>
-                ))}
-              </View>
-            )}
-            {(method === "bkash" || method === "nagad" || Number(payBkash || 0) > 0 || Number(payNagad || 0) > 0) ? (
-              <TextInput
-                style={[styles.priceInput, { marginTop: 6 }]}
-                placeholder="Txn ID"
-                placeholderTextColor={colors.muted}
-                value={txnId}
-                onChangeText={setTxnId}
-              />
-            ) : null}
-          </View>
-
-          {lastSale ? (
-            <View style={styles.receiptBox}>
-              <Text style={styles.receiptTitle}>রসিদ · {lastSale.bill_no}</Text>
-              {lastLines.map((l) => (
-                <Text key={l.variant.id} style={styles.receiptLine}>
-                  {l.productName} × {l.qty} = {money(sellUnit(l) * l.qty)}
-                </Text>
+                </View>
               ))}
-              <Text style={styles.receiptTotal}>মোট {money(lastSale.total)}</Text>
-              {(lastSale.payments || []).map((p) => (
-                <Text key={p.id} style={styles.receiptLine}>
-                  {p.method}: {money(p.amount)}
-                </Text>
+              <View style={styles.hair} />
+              <View style={styles.formRow}>
+                <Text style={styles.formLabel}>সাবটোটাল</Text>
+                <Text style={styles.formValue}>{money(subtotal)}</Text>
+              </View>
+            </View>
+
+            <Text style={styles.sec}>কাস্টমার</Text>
+            <View style={styles.group}>
+              {matched ? (
+                <>
+                  <View style={styles.customerHero}>
+                    <View style={styles.avatar}>
+                      <Text style={styles.avatarText}>
+                        {(matched.name || "C").slice(0, 1).toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.formTitle}>{matched.name}</Text>
+                      <Text style={styles.formHint}>
+                        {matched.loyalty_points || 0} পয়েন্ট · বাকি {money(matched.current_due)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      disabled={!canRedeem}
+                      onPress={() => {
+                        if (redeemPoints > 0) {
+                          setRedeemPoints(0);
+                          return;
+                        }
+                        const bal = matched.loyalty_points || 0;
+                        setRedeemPoints(Math.min(bal, Math.floor(afterBillDiscount)));
+                      }}
+                      style={[styles.redeem, !canRedeem ? { opacity: 0.4 } : null]}
+                    >
+                      <Text style={styles.redeemText}>
+                        {redeemPoints > 0 ? "রিডিম অফ" : "রিডিম"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.hair} />
+                </>
+              ) : null}
+              <View style={styles.formRow}>
+                <Text style={styles.formLabel}>মোবাইল</Text>
+                <TextInput
+                  style={styles.rowInput}
+                  placeholder="01XXXXXXXXX"
+                  placeholderTextColor={colors.muted}
+                  value={phone}
+                  onChangeText={(v) => void lookupPhone(v)}
+                  keyboardType="phone-pad"
+                />
+              </View>
+              <View style={styles.hair} />
+              {matched ? null : (
+                <>
+                  <View style={styles.formRow}>
+                    <Text style={styles.formLabel}>নাম</Text>
+                    <TextInput
+                      style={styles.rowInput}
+                      placeholder="নতুন কাস্টমার"
+                      placeholderTextColor={colors.muted}
+                      value={customerName}
+                      onChangeText={setCustomerName}
+                    />
+                  </View>
+                  <View style={styles.hair} />
+                </>
+              )}
+              <View style={styles.formRow}>
+                <Text style={styles.formLabel}>ইমেইল</Text>
+                <TextInput
+                  style={styles.rowInput}
+                  placeholder="ঐচ্ছিক"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={invoiceEmail}
+                  onChangeText={setInvoiceEmail}
+                />
+              </View>
+            </View>
+
+            <Text style={styles.sec}>অফার</Text>
+            <View style={styles.group}>
+              <View style={styles.formRow}>
+                <Text style={styles.formLabel}>ডিসকাউন্ট</Text>
+                <TextInput
+                  style={styles.inlineAmt}
+                  placeholder="৳০"
+                  placeholderTextColor={colors.muted}
+                  keyboardType="decimal-pad"
+                  value={billDiscount}
+                  onChangeText={setBillDiscount}
+                />
+              </View>
+              <View style={styles.hair} />
+              <View style={styles.formRow}>
+                <Text style={styles.formLabel}>কুপন</Text>
+                <TextInput
+                  style={styles.rowInput}
+                  placeholder="কোড"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="characters"
+                  value={couponCode}
+                  onChangeText={(v) => {
+                    setCouponCode(v.toUpperCase());
+                    setCouponOff(0);
+                  }}
+                />
+                <Pressable onPress={() => void applyCoupon()} hitSlop={8}>
+                  <Text style={styles.holdLink}>Apply</Text>
+                </Pressable>
+              </View>
+              {couponOff > 0 || pointsDiscount > 0 ? (
+                <>
+                  <View style={styles.hair} />
+                  <View style={styles.formRow}>
+                    <Text style={styles.formHint}>
+                      {couponOff > 0 ? `কুপন −${money(couponOff)}` : ""}
+                      {couponOff > 0 && pointsDiscount > 0 ? " · " : ""}
+                      {pointsDiscount > 0 ? `পয়েন্ট −${money(pointsDiscount)}` : ""}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+            </View>
+
+            <Text style={styles.sec}>পেমেন্ট</Text>
+            <View style={styles.paySeg}>
+              {(["cash", "bkash", "nagad", "bank", "credit"] as const).map((m) => (
+                <Pressable
+                  key={m}
+                  style={[styles.paySegItem, method === m && !splitPay ? styles.paySegOn : null]}
+                  onPress={() => {
+                    setSplitPay(false);
+                    setMethod(m);
+                  }}
+                >
+                  <Text
+                    style={[styles.paySegText, method === m && !splitPay ? styles.paySegTextOn : null]}
+                  >
+                    {PAY_LABEL[m]}
+                  </Text>
+                </Pressable>
               ))}
             </View>
-          ) : null}
-        </ScrollView>
-
-        <Pressable
-          style={[styles.checkout, !cart.length || busy ? { opacity: 0.45 } : null]}
-          disabled={!cart.length || busy}
-          onPress={() => void checkout()}
-        >
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.checkoutText}>
-              {splitPay ? "Split" : PAY_LABEL[method]} · {money(total)}
-            </Text>
-          )}
-        </Pressable>
-      </View>
+            <Pressable onPress={() => setSplitPay((s) => !s)} style={styles.splitLink}>
+              <Text style={styles.holdLink}>{splitPay ? "এক পেমেন্টে ফিরুন" : "স্প্লিট পে"}</Text>
+            </Pressable>
+            {splitPay ? (
+              <View style={styles.group}>
+                <View style={styles.formRow}>
+                  <Text style={styles.formHint}>বাকি {money(splitRemaining)}</Text>
+                </View>
+                {(
+                  [
+                    ["ক্যাশ", payCash, setPayCash],
+                    ["বিকাশ", payBkash, setPayBkash],
+                    ["নগদ", payNagad, setPayNagad],
+                    ["ব্যাংক", payBank, setPayBank],
+                    ["বাকি", payCredit, setPayCredit],
+                  ] as const
+                ).map(([key, val, setVal]) => (
+                  <View key={key}>
+                    <View style={styles.hair} />
+                    <View style={styles.formRow}>
+                      <Text style={styles.formLabel}>{key}</Text>
+                      <TextInput
+                        style={styles.inlineAmt}
+                        keyboardType="decimal-pad"
+                        value={val}
+                        onChangeText={setVal}
+                        placeholder="0"
+                        placeholderTextColor={colors.muted}
+                      />
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {method === "bkash" ||
+            method === "nagad" ||
+            method === "bank" ||
+            Number(payBkash || 0) > 0 ||
+            Number(payNagad || 0) > 0 ||
+            Number(payBank || 0) > 0 ? (
+              <View style={[styles.group, { marginTop: 10 }]}>
+                <View style={styles.formRow}>
+                  <Text style={styles.formLabel}>Txn ID</Text>
+                  <TextInput
+                    style={styles.rowInput}
+                    placeholder="ঐচ্ছিক"
+                    placeholderTextColor={colors.muted}
+                    value={txnId}
+                    onChangeText={setTxnId}
+                  />
+                </View>
+              </View>
+            ) : null}
+          </ScrollView>
+          <Pressable
+            style={[styles.checkoutPay, busy ? { opacity: 0.45 } : null]}
+            disabled={busy}
+            onPress={() => void checkout()}
+          >
+            {busy ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.checkoutText}>
+                {splitPay ? "Split" : PAY_LABEL[method]} · {money(total)}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      </Modal>
 
       <Modal visible={scannerOpen} animationType="slide" onRequestClose={() => setScannerOpen(false)}>
         <View style={styles.scannerRoot}>
@@ -664,62 +940,71 @@ export function PosScreen() {
           </Pressable>
         </View>
       </Modal>
+
+      <Modal visible={!!success} transparent animationType="fade" onRequestClose={() => setSuccess(null)}>
+        <View style={styles.successScrim}>
+          <View style={styles.successCard}>
+            <Animated.View style={{ transform: [{ scale: successScale }] }}>
+              <View style={styles.successMark}>
+                <Text style={styles.successTick}>✓</Text>
+              </View>
+            </Animated.View>
+            <Text style={styles.successTitle}>
+              {success?.offline ? "অফলাইনে সেভ" : "পেমেন্ট হয়েছে"}
+            </Text>
+            <Text style={styles.successSub}>
+              {success?.bill} · {success?.total}
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.canvas, paddingHorizontal: space.lg },
+  root: { flex: 1, backgroundColor: colors.canvas, paddingHorizontal: space.md },
   top: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: space.md,
+    marginBottom: 8,
+    gap: 8,
+    zIndex: 1,
   },
-  kicker: {
-    color: colors.accent,
-    fontWeight: "700",
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-  },
-  title: { fontSize: 24, fontWeight: "800", color: colors.ink, letterSpacing: -0.4 },
-  shiftHint: { color: colors.muted, fontSize: 11, marginTop: 2 },
   modePill: {
-    backgroundColor: colors.panel,
+    backgroundColor: "rgba(255,255,255,0.55)",
     borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
   },
   modePillOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   modeText: { fontWeight: "700", color: colors.ink, fontSize: 13 },
   modeTextOn: { color: "#fff" },
-  searchRow: { flexDirection: "row", gap: 8, marginBottom: space.sm },
+  searchRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
   search: {
     flex: 1,
-    backgroundColor: colors.panel,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...glassStyle,
+    borderRadius: radius.pill,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 9,
     color: colors.ink,
-    fontSize: 15,
-    ...shadow.soft,
+    fontSize: 16,
   },
   goBtn: {
     backgroundColor: colors.accent,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     paddingHorizontal: 18,
     justifyContent: "center",
-    minWidth: 56,
+    minWidth: 52,
     alignItems: "center",
+    ...shadow.btn,
   },
   scanBtn: {
     backgroundColor: colors.ink,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     paddingHorizontal: 14,
     justifyContent: "center",
     alignItems: "center",
@@ -737,8 +1022,19 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: "center",
   },
-  chipsScroll: { maxHeight: 44, marginBottom: space.sm },
-  chips: { alignItems: "center", paddingRight: 8 },
+  catScroll: { flexGrow: 0, maxHeight: 38, marginBottom: 8 },
+  catRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 8 },
+  catChip: {
+    backgroundColor: "rgba(255,255,255,0.5)",
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  catChipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  catChipText: { fontSize: 12, fontWeight: "700", color: colors.ink },
+  catChipTextOn: { color: "#fff" },
   holdChip: {
     backgroundColor: colors.panel,
     borderWidth: 1,
@@ -749,39 +1045,137 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   holdChipText: { fontSize: 12, fontWeight: "700", color: colors.ink },
+  gridWrap: { flex: 1, minHeight: 0, overflow: "hidden" },
   empty: { paddingVertical: 40, alignItems: "center" },
   emptyTitle: { fontWeight: "700", color: colors.ink },
   emptySub: { color: colors.muted, marginTop: 4 },
   productCard: {
     flex: 1,
-    minHeight: 112,
-    backgroundColor: colors.panel,
+    minHeight: 78,
+    ...glassStyle,
     borderRadius: radius.md,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    padding: 10,
     ...shadow.soft,
   },
-  productName: { fontWeight: "700", color: colors.ink, fontSize: 14 },
-  productMeta: { color: colors.muted, fontSize: 11, marginTop: 4, marginBottom: 8 },
-  priceTag: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  productCardInCart: { borderColor: colors.accent, backgroundColor: "rgba(14,124,116,0.16)" },
+  productTop: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
+  productName: { flex: 1, fontWeight: "700", color: colors.ink, fontSize: 13 },
+  productMeta: { color: colors.muted, fontSize: 11, marginTop: 4, marginBottom: 6 },
+  addBadge: {
+    minWidth: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
   },
-  priceTagText: { color: colors.accent, fontWeight: "800", fontSize: 13 },
-  cartSheet: {
-    backgroundColor: colors.panel,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.md,
-    marginHorizontal: -space.lg,
+  addBadgeOn: { backgroundColor: colors.ink },
+  addBadgeText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  priceTagText: { color: colors.accent, fontWeight: "800", fontSize: 14 },
+  cartDock: {
+    ...glassStyle,
+    borderRadius: radius.xl,
+    paddingTop: 8,
+    paddingHorizontal: space.md,
+    ...shadow.float,
+  },
+  cartLines: { maxHeight: 84 },
+  compactLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 4,
+  },
+  compactName: { flex: 1, fontWeight: "700", color: colors.ink, fontSize: 13 },
+  dockRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 4 },
+  payModal: {
+    flex: 1,
+    backgroundColor: colors.canvas,
     paddingHorizontal: space.lg,
-    ...shadow.card,
   },
+  sec: {
+    marginTop: 18,
+    marginBottom: 8,
+    marginLeft: 4,
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.muted,
+    letterSpacing: 0.2,
+  },
+  group: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    overflow: "hidden",
+  },
+  hair: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 16 },
+  formRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  formLabel: { width: 86, fontSize: 16, color: colors.ink, fontWeight: "500" },
+  formTitle: { fontSize: 16, fontWeight: "600", color: colors.ink },
+  formHint: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  formValue: { marginLeft: "auto", fontSize: 16, fontWeight: "600", color: colors.ink },
+  rowInput: {
+    flex: 1,
+    fontSize: 16,
+    color: colors.ink,
+    textAlign: "right",
+    paddingVertical: 4,
+  },
+  inlineAmt: {
+    minWidth: 84,
+    fontSize: 17,
+    fontWeight: "600",
+    color: colors.ink,
+    textAlign: "right",
+    paddingVertical: 4,
+  },
+  customerHero: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { color: colors.accent, fontWeight: "700", fontSize: 16 },
+  redeem: {
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+  },
+  redeemText: { color: colors.accent, fontWeight: "700", fontSize: 12 },
+  paySeg: {
+    flexDirection: "row",
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  paySegItem: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 11,
+    alignItems: "center",
+  },
+  paySegOn: { backgroundColor: colors.accent },
+  paySegText: { fontSize: 13, fontWeight: "600", color: colors.ink },
+  paySegTextOn: { color: "#fff" },
+  splitLink: { alignSelf: "flex-end", paddingVertical: 8, paddingHorizontal: 4 },
   cartHead: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -789,27 +1183,18 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     gap: 8,
   },
-  cartTitle: { fontWeight: "800", color: colors.ink, fontSize: 16, flex: 1 },
-  holdLink: { color: colors.accent, fontWeight: "700", fontSize: 13 },
-  cartTotal: { fontWeight: "800", color: colors.accent, fontSize: 18 },
-  cartEmpty: { color: colors.muted, textAlign: "center", paddingVertical: 12 },
-  cartRow: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 10,
-    marginBottom: 8,
-    backgroundColor: colors.canvas,
-  },
-  cartRowTop: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  cartTitle: { fontWeight: "700", color: colors.ink, fontSize: 17, flex: 1, textAlign: "center" },
+  holdLink: { color: colors.accent, fontWeight: "600", fontSize: 16 },
+  cartTotal: { fontWeight: "700", color: colors.ink, fontSize: 17 },
+  cartEmpty: { color: colors.muted, textAlign: "center", paddingVertical: 6, fontSize: 12 },
   cartName: { flex: 1, fontWeight: "700", color: colors.ink },
   remove: { color: colors.danger, fontWeight: "700", fontSize: 16 },
-  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
+  qtyRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   qtyBtn: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     borderRadius: 8,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.canvas,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: "center",
@@ -817,63 +1202,69 @@ const styles = StyleSheet.create({
   },
   qtyBtnText: { fontSize: 16, fontWeight: "800", color: colors.ink },
   qtyVal: { minWidth: 22, textAlign: "center", fontWeight: "800", color: colors.ink },
-  linePrice: { marginLeft: "auto", color: colors.muted, fontWeight: "600" },
-  lineSum: { fontWeight: "800", color: colors.ink, minWidth: 64, textAlign: "right" },
-  editLink: { marginTop: 8, color: colors.accent, fontWeight: "700", fontSize: 12 },
-  editBox: {
-    marginTop: 8,
-    padding: 8,
-    borderRadius: 10,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  editHint: { color: colors.muted, fontSize: 11 },
-  editRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
-  editLabel: { fontWeight: "700", color: colors.ink, fontSize: 12, width: 48 },
-  priceInput: {
-    flex: 1,
-    height: 36,
-    borderWidth: 1.5,
-    borderColor: colors.accent,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    fontWeight: "800",
-    color: colors.ink,
-    backgroundColor: "#fff",
-  },
-  reset: { color: colors.muted, fontWeight: "700", fontSize: 12 },
-  payBlock: { marginTop: 4, marginBottom: 8 },
-  payRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 },
-  payChip: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: colors.canvas,
-  },
-  payChipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  payChipText: { fontSize: 12, fontWeight: "700", color: colors.ink },
-  payChipTextOn: { color: "#fff" },
-  receiptBox: {
-    marginTop: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
-    backgroundColor: colors.canvas,
-  },
-  receiptTitle: { fontWeight: "800", color: colors.ink, marginBottom: 4 },
-  receiptLine: { fontSize: 11, color: colors.muted },
-  receiptTotal: { fontWeight: "800", color: colors.accent, marginTop: 4 },
+  lineSum: { fontWeight: "800", color: colors.ink, minWidth: 56, textAlign: "right", fontSize: 13 },
+  editHint: { color: colors.muted, fontSize: 13 },
   checkout: {
-    marginTop: 8,
     backgroundColor: colors.accent,
-    borderRadius: radius.md,
-    paddingVertical: 15,
+    borderRadius: radius.pill,
+    paddingVertical: 12,
     alignItems: "center",
+    ...shadow.btn,
+  },
+  checkoutDock: {
+    flex: 1,
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingVertical: 12,
+    alignItems: "center",
+    ...shadow.btn,
+  },
+  checkoutPay: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingVertical: 14,
+    alignItems: "center",
+    ...shadow.btn,
   },
   checkoutText: { color: "#fff", fontWeight: "800", fontSize: 15 },
+  successScrim: {
+    flex: 1,
+    backgroundColor: "rgba(28,28,30,0.32)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 28,
+  },
+  successCard: {
+    width: "100%",
+    maxWidth: 320,
+    backgroundColor: "#fff",
+    borderRadius: 28,
+    paddingVertical: 36,
+    paddingHorizontal: 24,
+    alignItems: "center",
+    ...shadow.float,
+  },
+  successMark: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: colors.ok,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  successTick: { color: "#fff", fontSize: 36, fontWeight: "700", marginTop: -2 },
+  successTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: colors.ink,
+    textAlign: "center",
+  },
+  successSub: {
+    marginTop: 8,
+    fontSize: 16,
+    fontWeight: "500",
+    color: colors.muted,
+    textAlign: "center",
+  },
 });

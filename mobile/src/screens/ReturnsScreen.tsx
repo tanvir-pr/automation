@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Text } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import { api, ApiError, money } from "../api";
 import type { Sale } from "../types";
-import { Btn, Field, Msg, Screen } from "../ui";
+import { Btn, Card, Field, Msg, Screen } from "../ui";
 import { colors } from "../theme";
 
 export function ReturnsScreen() {
@@ -14,6 +15,16 @@ export function ReturnsScreen() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<Record<string, unknown>[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void api
+        .returns(30)
+        .then((rows) => setHistory(Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []))
+        .catch(() => undefined);
+    }, []),
+  );
 
   async function lookup() {
     setBusy(true);
@@ -92,6 +103,17 @@ export function ReturnsScreen() {
           <Btn label="Save return" onPress={() => void submit()} busy={busy} />
         </>
       ) : null}
+      <Text style={{ fontWeight: "800", color: colors.ink, marginTop: 16, marginBottom: 8 }}>Recent</Text>
+      {history.slice(0, 12).map((r, i) => (
+        <Card key={String(r.id || i)}>
+          <Text style={{ color: colors.ink, fontWeight: "700" }}>
+            {String(r.bill_no || r.reason || "Return")}
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>
+            {String(r.qty || "")} {r.is_damaged ? "· damaged" : ""}
+          </Text>
+        </Card>
+      ))}
     </Screen>
   );
 }

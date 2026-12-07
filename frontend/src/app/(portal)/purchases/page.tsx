@@ -8,7 +8,7 @@ import { SectionTip } from "@/components/SectionTip";
 import Link from "next/link";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import { getProductForm } from "@/lib/productForms";
-import type { CatalogImportPreview, Product, Purchase, Supplier } from "@/lib/types";
+import type { CatalogImportPreview, OcrInvoiceLine, Product, Purchase, Supplier } from "@/lib/types";
 
 export default function PurchasesPage() {
   const { lang } = useI18n();
@@ -35,6 +35,9 @@ export default function PurchasesPage() {
   const [preview, setPreview] = useState<CatalogImportPreview | null>(null);
   const [fileName, setFileName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ocrText, setOcrText] = useState("");
+  const [ocrLines, setOcrLines] = useState<OcrInvoiceLine[]>([]);
+  const [ocrBusy, setOcrBusy] = useState(false);
 
   const requiredHint = useMemo(() => {
     const cols = ["name", "qty", "cost_price"];
@@ -179,6 +182,57 @@ export default function PurchasesPage() {
     }
   }
 
+  async function runOcr(image_base64?: string) {
+    setOcrBusy(true);
+    setError("");
+    setMsg("");
+    try {
+      const res = await api.ocrInvoice({
+        text: ocrText.trim() || null,
+        image_base64: image_base64 || null,
+      });
+      setOcrLines(res.lines || []);
+      setMsg(
+        bn
+          ? `AI OCR: ${res.lines?.length || 0} লাইন · ম্যাচ ${res.matched_count ?? 0}`
+          : `AI OCR: ${res.lines?.length || 0} lines · matched ${res.matched_count ?? 0}`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "OCR failed");
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
+  function applyOcrMatched() {
+    const next = ocrLines
+      .filter((l) => l.matched_variant_id)
+      .map((l) => ({
+        variant_id: l.matched_variant_id as string,
+        label: l.matched_label || l.name,
+        qty: String(l.qty || "1"),
+        cost_price: String(l.cost_price || "0"),
+        expiry_date: l.expiry_date || null,
+      }));
+    if (!next.length) {
+      setError(bn ? "কোনো ম্যাচড লাইন নেই — আগে ক্যাটালগে পণ্য রাখুন" : "No matched lines — add products first");
+      return;
+    }
+    setLines((prev) => [...prev, ...next]);
+    setMsg(bn ? `${next.length} লাইন কেনা তালিকায় যোগ` : `Added ${next.length} lines to purchase`);
+  }
+
+  function onOcrImage(file: File | null) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
+      void runOcr(b64);
+    };
+    reader.readAsDataURL(file);
+  }
+
   function downloadTemplate() {
     const headers = [
       "name",
@@ -231,6 +285,67 @@ export default function PurchasesPage() {
       <SectionTip kind="purchases" />
       {error ? <Alert>{error}</Alert> : null}
       {msg ? <Alert tone="ok">{msg}</Alert> : null}
+
+      <section className="panel space-y-3 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">{bn ? "AI ইনভয়েস OCR" : "AI invoice OCR"}</h2>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {bn
+                ? "টেক্সট বা ছবি → লাইন বের করে ক্যাটালগে ম্যাচ → কেনা তালিকায় যোগ।"
+                : "Text or photo → extract lines → match catalog → add to purchase."}
+            </p>
+          </div>
+          <Link href="/chat" className="filter-chip text-xs">
+            {bn ? "AI সহায়ক →" : "AI helper →"}
+          </Link>
+        </div>
+        <textarea
+          className="field min-h-20"
+          value={ocrText}
+          onChange={(e) => setOcrText(e.target.value)}
+          placeholder={bn ? "সাপ্লায়ার বিলের টেক্সট পেস্ট…" : "Paste supplier bill text…"}
+        />
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="btn btn-primary btn-sm"
+            type="button"
+            disabled={ocrBusy || !ocrText.trim()}
+            onClick={() => void runOcr()}
+          >
+            {ocrBusy ? "…" : bn ? "টেক্সট OCR" : "OCR text"}
+          </button>
+          <label className="btn btn-ghost btn-sm cursor-pointer">
+            {bn ? "ছবি আপলোড" : "Upload photo"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => onOcrImage(e.target.files?.[0] || null)}
+            />
+          </label>
+          {ocrLines.some((l) => l.matched_variant_id) ? (
+            <button className="btn btn-ghost btn-sm" type="button" onClick={applyOcrMatched}>
+              {bn ? "ম্যাচড লাইন যোগ করুন" : "Add matched lines"}
+            </button>
+          ) : null}
+        </div>
+        {ocrLines.length ? (
+          <ul className="max-h-40 space-y-1 overflow-auto text-xs">
+            {ocrLines.map((l, i) => (
+              <li key={`${l.name}-${i}`} className="list-row py-1.5">
+                <span className="min-w-0">
+                  <span className="font-medium">{l.name}</span>
+                  <span className="mt-0.5 block text-[var(--muted)]">
+                    {l.qty || "?"} × ৳{l.cost_price || "?"}
+                    {l.matched_label ? ` · ✓ ${l.matched_label}` : ` · ${bn ? "ম্যাচ নেই" : "no match"}`}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
 
       {!suppliers.length ? (
         <div className="panel p-5">
